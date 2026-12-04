@@ -77,8 +77,24 @@ class ComposeSessionsActivity : ComponentActivity() {
         }
 
         setContent {
-            // 与聊天页同一个主题：默认 ThemeMode.SYSTEM = 跟随系统深色。
-            SimpleChatTheme {
+            // v0.23.0：与聊天页一致 —— 壁纸与系统主题方向相反时反转配色。
+            //
+            // 用户截图里会话标题是浅灰色压在深红壁纸上，边缘糊在一起 ——
+            // 因为只有聊天页做了配色跟随，列表页还在跟随系统主题。
+            // 列表页承载的是**大段文字**（会话标题），比聊天页更需要这一步。
+            val wallpaperPath = cd.ptrel.dshpostapi.AppPrefs.getBackgroundPath(this@ComposeSessionsActivity)
+            val followWallpaper = cd.ptrel.dshpostapi.AppPrefs.isThemeFollowWallpaper(this@ComposeSessionsActivity)
+            val wallpaperLuma = androidx.compose.runtime.remember(wallpaperPath) {
+                cd.ptrel.dshpostapi.ui.common.WallpaperLuma.of(wallpaperPath)
+            }
+            val themeMode = if (!followWallpaper || wallpaperLuma < 0f) {
+                cd.ptrel.dshpostapi.ui.theme.ThemeMode.SYSTEM
+            } else if (cd.ptrel.dshpostapi.ui.common.WallpaperLuma.preferDark(wallpaperLuma)) {
+                cd.ptrel.dshpostapi.ui.theme.ThemeMode.DARK
+            } else {
+                cd.ptrel.dshpostapi.ui.theme.ThemeMode.LIGHT
+            }
+            SimpleChatTheme(themeMode = themeMode) {
                 val vm: SessionsViewModel = viewModel(
                     factory = object : ViewModelProvider.Factory {
                         @Suppress("UNCHECKED_CAST")

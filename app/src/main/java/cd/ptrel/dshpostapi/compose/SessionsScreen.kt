@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cd.ptrel.dshpostapi.CompatApi
@@ -385,10 +386,17 @@ private fun ShowMoreRow(hidden: Int, onClick: () -> Unit) {
             modifier = Modifier.size(16.dp),
         )
         Spacer(Modifier.width(8.dp))
+        // v0.23.0：降饱和。
+        //
+        // 原先用 primary 蓝紫 —— 整屏是暗红+灰，它是唯一的高饱和色，
+        // 视线被拽到列表中间一个「次要控件」上，还把列表切成两段。
+        //
+        // 用 placeholder（与数量、时间戳同色）退回第三层级：
+        // 它确实可点，但不该跟「新建会话」抢注意力。
         Text(
             text = "显示更多（还有 " + hidden + " 个）",
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.primary,
+            color = colors.placeholder,
         )
     }
 }
@@ -416,9 +424,14 @@ private fun WorkspaceHeader(
             //
             // 原来用 primary 蓝色：一排工作区全蓝，视觉上「什么都像链接」=「什么都不是按钮」。
             // 蓝色该留给**真正的动作**（新建会话那个胶囊），而不是一份清单的每一项。
+            // v0.23.0：统一字重。
+            //
+            // 用户截图里 postsup 是浅灰细字、另外三个是亮白粗字 ——
+            // 同一层级两种视觉重量，眼睛不知道该看哪个。
+            // 统一 Medium 后两者一致。
             Text(
                 text = group.name.ifBlank { Res.get(R.string.compat_workspace_other) },
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -435,14 +448,19 @@ private fun WorkspaceHeader(
             )
             // 展开指示：旋转 90° 的 V 形。用旋转而不是换图标 ——
             // 换图标是两帧之间的突变，旋转是连续的，读起来更顺。
+            // v0.23.0：固定用 ChevronDown，靠旋转表达状态。
+            //
+            // 用户截图里 postsup 是 ^、另外三个是 < —— 同一个「展开/收起」
+            // 语义用了两个符号两个方向。现在基线统一为向下的 V，
+            // 展开转 180°、收起 0°，无论哪种状态都是「一个可以翻面的箭头」。
             Icon(
-                imageVector = AppIcons.ChevronLeft,
-                contentDescription = null,
+                imageVector = AppIcons.ChevronDown,
+                contentDescription = if (expanded) "收起" else "展开",
                 tint = colors.placeholder,
                 modifier = Modifier
                     .padding(start = 4.dp)
                     .size(16.dp)
-                    .graphicsLayer { rotationZ = if (expanded) 90f else 0f },
+                    .graphicsLayer { rotationZ = if (expanded) 180f else 0f },
             )
         }
         // v0.16.0：**删掉路径**。
@@ -480,12 +498,14 @@ private fun SessionRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(
-            imageVector = AppIcons.MessageSquare,
-            contentDescription = null,
-            tint = colors.placeholder,
-            modifier = Modifier.size(18.dp),
-        )
+        // v0.23.0：**删掉每条会话前的相同图标**。
+        //
+        // 它不携带任何信息（10 条会话 = 10 个一样的方框+箭头），
+        // 却占了横向 18dp + 间距 10dp ≈ 8% 的可用宽度，
+        // 还把标题的起始位置往右推 —— 用户扫标题时要多跳一次。
+        //
+        // 唯一有信息量的状态是「正在运行」，那用一个点表达就够（见下）。
+        
         // v0.10.2：正在运行的会话加一个状态点。
         //
         // 服务端 /sessions 一直有 running 字段，客户端却没解析 —— 用户看不出
@@ -507,10 +527,15 @@ private fun SessionRow(
             )
             if (row.updatedAt > 0) {
                 Spacer(Modifier.height(2.dp))
+                // v0.23.0：时间戳再退一档（placeholder 的 78% 不透明度）。
+                //
+                // 原来与标题同色只靠字号区分，在低对比壁纸上小字先糊掉。
+                // 拉开明度差之后，标题成为第一眼、时间成为第二眼 ——
+                // 这正是它们的优先级。
                 Text(
                     text = SessionTimeFormat.format(Date(row.updatedAt)),
                     style = MaterialTheme.typography.labelSmall,
-                    color = colors.placeholder,
+                    color = colors.placeholder.copy(alpha = 0.78f),
                     maxLines = 1,
                 )
             }
