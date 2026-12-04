@@ -166,6 +166,17 @@ class ComposeSessionsActivity : ComponentActivity() {
                     modifier = Modifier.padding(WindowInsets.safeDrawing.asPaddingValues()),
                 )
 
+                workspacePicker?.let { list ->
+                    WorkspacePickerDialog(
+                        workspaces = list,
+                        onPick = { ws ->
+                            workspacePicker = null
+                            openChat(null, null, ws.path)
+                        },
+                        onDismiss = { workspacePicker = null },
+                    )
+                }
+
                 if (logoutConfirm) {
                     AppConfirmDialog(
                         title = Res.get(R.string.compat_menu_logout),
@@ -211,6 +222,14 @@ class ComposeSessionsActivity : ComponentActivity() {
      * 列表项 = 工作区名 + 完整路径 + 会话数，与列表页的分组标题同构，
      * 用户看两处是同一套概念。
      */
+    /**
+     * 选择工作区的待选项（v0.23.2）。非空 = 弹窗打开中。
+     *
+     * 放在 Activity 级而不是 setContent 里的局部状态：
+     * 列表是网络请求回来后（另一个栈帧）填进去的，局部状态在那边不可见。
+     */
+    private var workspacePicker by mutableStateOf<List<CompatApi.Workspace>?>(null)
+
     private fun pickWorkspaceThenChat() {
         // 拉列表要网络，不能在主线程 —— 与 SessionsViewModel.load 同一个坑。
         val api = CompatApi.fromStore(this) ?: run {
@@ -235,14 +254,12 @@ class ComposeSessionsActivity : ComponentActivity() {
                             Toast.makeText(this, R.string.compat_workspace_empty, Toast.LENGTH_LONG).show()
                             return@runOnUiThread
                         }
-                        val labels = list.map { w -> w.name + "  (" + w.sessions + ")\n" + w.path }.toTypedArray()
-                        androidx.appcompat.app.AlertDialog.Builder(this)
-                            .setTitle(R.string.compat_workspace_pick)
-                            .setItems(labels) { _, which ->
-                                openChat(null, null, list[which].path)
-                            }
-                            .setNegativeButton(R.string.compat_menu_cancel, null)
-                            .show()
+                        // v0.23.2：改用 Compose 对话框。
+                        //
+                        // AlertDialog.setItems 只接受字符串数组，改不了每项的内部结构 ——
+                        // 而这里需要的正是：名字/路径的层级、数量右对齐、选中圈、
+                        // 路径中段省略。全部做不到。
+                        workspacePicker = list
                     }
                     is CompatApi.Result.Err -> {
                         Toast.makeText(this, result.reason, Toast.LENGTH_LONG).show()
