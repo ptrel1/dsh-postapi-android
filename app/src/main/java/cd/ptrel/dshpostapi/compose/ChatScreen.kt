@@ -459,6 +459,37 @@ fun ChatScreen(
             }
         }
     }
+
+    /**
+     * 顶栏亚克力（v0.23.1）。
+     *
+     * 与输入栏同一个生成器，只是裁的区域不同 —— 顶栏固定在屏幕顶部，
+     * 背后是壁纸的固定区域，算一次就长期有效。
+     */
+    var topBarRect by remember { mutableStateOf(intArrayOf()) }
+    val topBarAcrylic by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+        initialValue = null,
+        backgroundPath, topBarRect.contentHashCode(), acrylicDensity.density,
+    ) {
+        val rect = topBarRect
+        if (rect.size < 4 || backgroundPath.isNullOrBlank()) {
+            value = null
+        } else {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val screen = acrylicContext.resources.displayMetrics
+                cd.ptrel.dshpostapi.ui.common.AcrylicBackdrop.build(
+                    path = backgroundPath,
+                    left = rect[0],
+                    top = rect[1],
+                    width = rect[2],
+                    height = rect[3],
+                    screenW = screen.widthPixels,
+                    screenH = screen.heightPixels,
+                    blurRadius = (18 * acrylicDensity.density).toInt(),
+                )
+            }
+        }
+    }
     val density = androidx.compose.ui.platform.LocalDensity.current
 
     // ---- 待发送图片（v0.11.0）----
@@ -652,6 +683,15 @@ fun ChatScreen(
             // 早先这一页**没有任何顶栏** —— 用户进了会话就出不去（只能按系统返回键），
             // 也看不到自己在哪个会话里。
             ChatTopBar(
+                modifier = Modifier.onGloballyPositioned { coords ->
+                    // v0.23.1：记下顶栏的屏幕绝对坐标，亚克力要按它裁壁纸。
+                    val pos = coords.positionInRoot()
+                    val r = intArrayOf(
+                        pos.x.toInt(), pos.y.toInt(),
+                        coords.size.width, coords.size.height,
+                    )
+                    if (!r.contentEquals(topBarRect)) topBarRect = r
+                },
                 // 空标题给占位文案，而不是留一条空白顶栏 ——
                 // 新会话在发出第一条消息前就是没有标题的，
                 // 顶栏空着会让用户以为页面没加载出来。
@@ -660,6 +700,9 @@ fun ChatScreen(
                 // 会话列表就是上一级。图标沿用它原来的 Menu（☰），语义也对得上。
                 onMenu = onBack,
                 onSettings = { showSettings = true },
+                // v0.23.1：顶栏也用亚克力 —— 它和输入栏是同一个角色
+                //（悬浮在内容之上的固定条），材质不一致会显得拼凑。
+                acrylic = topBarAcrylic,
             )
         },
     ) { padding ->

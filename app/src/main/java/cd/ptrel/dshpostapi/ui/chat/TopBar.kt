@@ -38,6 +38,8 @@ fun ChatTopBar(
      */
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 顶栏区域的亚克力背景（v0.23.1）。null = 退回纯色玻璃。 */
+    acrylic: androidx.compose.ui.graphics.ImageBitmap? = null,
 ) {
     // v0.17.0：顶栏变成玻璃表面。
     //
@@ -59,6 +61,7 @@ fun ChatTopBar(
         // 改成渐变后：状态栏区域仍有 68% 压住壁纸保证标题可读，
         // 往下逐渐透明，与内容自然衔接。
         fadeBottom = true,
+        acrylic = acrylic,
     ) {
     Row(
         modifier = Modifier

@@ -1,5 +1,6 @@
 package cd.ptrel.dshpostapi.ui.common
 
+import androidx.compose.ui.draw.drawBehind
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.RenderEffect
@@ -127,6 +128,14 @@ fun GlassSurface(
      * 看着像「盖了块板子」。
      */
     fadeBottom: Boolean = false,
+    /**
+     * 亚克力背景（v0.23.1）：壁纸在**本元素位置**的模糊切片。
+     *
+     * null = 退回纯色/渐变（当前行为）；非 null = 真正透出磨砂壁纸。
+     *
+     * 由调用方用 AcrylicBackdrop.build() 生成，因为只有它知道自己在屏幕上的坐标。
+     */
+    acrylic: androidx.compose.ui.graphics.ImageBitmap? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -148,11 +157,47 @@ fun GlassSurface(
             // 渐变终点取 tint 的 alpha=0，而不是 Color.Transparent ——
             // 后者是「透明的黑」，在白玻璃上会让底边泛灰；
             // 同色淡出才是想要的效果。
+            // v0.23.1：亚克力图 + 色罩。
+            //
+            // 顺序：**先图后罩** —— 色罩压在模糊壁纸之上，把色相压住、
+            // 保证文字对比不随壁纸变化。反过来图会盖住色罩，等于没有色罩。
             .background(
                 if (fadeBottom) {
                     Brush.verticalGradient(listOf(tint, tint.copy(alpha = 0f)))
                 } else {
                     androidx.compose.ui.graphics.SolidColor(tint)
+                },
+            )
+            .then(
+                if (acrylic != null) {
+                    Modifier.drawBehind {
+                        drawImage(
+                            image = acrylic,
+                            dstSize = androidx.compose.ui.unit.IntSize(
+                                size.width.toInt(),
+                                size.height.toInt(),
+                            ),
+                            filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
+                        )
+                    }
+                } else {
+                    Modifier
+                },
+            )
+            .then(
+                if (acrylic != null) {
+                    // 图已画好，再补色罩（同一 drawBehind 里画不了两次，分两层）
+                    Modifier.drawBehind {
+                        if (fadeBottom) {
+                            drawRect(
+                                brush = Brush.verticalGradient(listOf(tint, tint.copy(alpha = 0f))),
+                            )
+                        } else {
+                            drawRect(color = tint)
+                        }
+                    }
+                } else {
+                    Modifier
                 },
             )
             // 内高光 + 边缘厚度：一次 drawWithContent 画完，避免多次叠加。
