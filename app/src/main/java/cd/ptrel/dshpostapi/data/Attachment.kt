@@ -44,6 +44,17 @@ data class Attachment(
      * 新字段带默认值，老数据读进来是 null —— JSON 列自描述，**不需要数据库迁移**。
      */
     val path: String? = null,
+    /**
+     * 服务端图片地址（v0.24.0）。
+     *
+     * 历史里读回来的图片**没有本地字节** —— 只有 /chat/history 给的
+     * 附件 id 与尺寸。这个字段存客户端拼好的完整 URL，
+     * 渲染时按需下载并缓存到 [path]。
+     *
+     * 为什么不复用 [path]：那个字段的语义是「本地文件名」，
+     * 塞 URL 进去会让后来的人以为可以直接 File(url)。
+     */
+    val remoteUrl: String? = null,
 ) {
     enum class Kind { IMAGE, TEXT }
 

@@ -43,6 +43,14 @@ data class NetMessage(
      * 混在一起会污染复制/导出，也会让正文的增量拼接逻辑变复杂。
      */
     val steps: List<ExecStep> = emptyList(),
+    /**
+     * 这条消息带的图片（v0.24.0）。
+     *
+     * 历史里读回来的图片只有 id 与尺寸，字节按需从 /chat/attachment 取；
+     * 本端刚发的图片直接用本地字节（[cd.ptrel.dshpostapi.data.Attachment.path]）。
+     * 两种情况统一成 Attachment，渲染层不需要分叉。
+     */
+    val images: List<cd.ptrel.dshpostapi.data.Attachment> = emptyList(),
 ) {
     /** 一次工具调用 + 它的结果。结果未到时 [result] 为 null（显示为进行中）。 */
     data class ExecStep(
@@ -684,6 +692,25 @@ class ChatScreenViewModel(
                             id = nextId(if (m.role == "user") "u" else "a"),
                             role = if (m.role == "user") NetMessage.Role.User else NetMessage.Role.Assistant,
                             text = m.text,
+                            // v0.24.0：历史里读回来的图片。
+                            //
+                            // 只有 id 与尺寸，字节按需从 /chat/attachment 取 ——
+                            // 所以这里拼好完整 URL，交给渲染层去下载与缓存。
+                            images = m.images.map { im ->
+                                cd.ptrel.dshpostapi.data.Attachment(
+                                    kind = cd.ptrel.dshpostapi.data.Attachment.Kind.IMAGE,
+                                    name = im.name,
+                                    mime = im.mime,
+                                    data = "",
+                                    width = im.width,
+                                    height = im.height,
+                                    remoteUrl = api.attachmentUrl(
+                                        id = im.id,
+                                        width = im.width,
+                                        height = im.height,
+                                    ),
+                                )
+                            },
                             // v0.14.0：历史里也带执行过程 —— 用户重开会话后
                             // 仍能看到当时调了哪些工具，与实时流式的呈现一致。
                             steps = m.execSteps.map { st ->

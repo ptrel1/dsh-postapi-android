@@ -30,6 +30,8 @@ import java.util.concurrent.TimeUnit
  * ==================== ⚠️ 绝不要把 cookie 值写进日志 ====================
  * 本类所有 Log 只打方法名与状态码，不打请求头。
  */
+private const val CH_SLASH = '/'
+
 class CompatApi(
     private val hostBaseUrl: String,
     private val cookieName: String,
@@ -255,7 +257,22 @@ class CompatApi(
          * 只是一个来自历史、一个来自 SSE —— 界面渲染时不该区分来源。
          */
         val execSteps: List<ExecStep> = emptyList(),
+        /**
+         * 这条消息带的图片（插件 v1.14.11 起下发）。
+         *
+         * 只含 id 与尺寸，**不含字节** —— 历史一次几十条，内联 base64 会撑爆。
+         * 渲染时按需从 /chat/attachment 取。
+         */
+        val images: List<ImageRef> = emptyList(),
     ) {
+        /** 历史里的一张图片（内容寻址，id 形如 sha256:...）。 */
+        data class ImageRef(
+            val id: String,
+            val mime: String,
+            val width: Int,
+            val height: Int,
+            val name: String,
+        )
         /** 一次工具调用 + 结果（[result] 为 null 表示当时没拿到结果）。 */
         data class ExecStep(
             val callId: String,
@@ -364,6 +381,29 @@ class CompatApi(
                         )
                     }
                 }
+                // v0.24.0：图片附件（插件 v1.14.11 起下发）。
+                //
+                // 早先只读 text 块，图片消息在客户端**完全消失**：
+                // 发完图回头看历史，只看到自己的文字或一片空白。
+                val imgArr = o.optJSONArray("images")
+                val imgs = ArrayList<Message.ImageRef>()
+                if (imgArr != null) {
+                    for (k in 0 until imgArr.length()) {
+                        val im = imgArr.optJSONObject(k) ?: continue
+                        val id = im.optString("id")
+                        if (id.isEmpty()) continue
+                        imgs.add(
+                            Message.ImageRef(
+                                id = id,
+                                mime = im.optString("mediaType", "image/png"),
+                                width = im.optInt("width", 0),
+                                height = im.optInt("height", 0),
+                                name = im.optString("name", ""),
+                            ),
+                        )
+                    }
+                }
+
                 out.add(
                     Message(
                         seq = o.optInt("seq", 0),
@@ -373,6 +413,7 @@ class CompatApi(
                         deliverables = delivs,
                         turn = o.optInt("turn", -1),
                         execSteps = steps,
+                        images = imgs,
                     ),
                 )
             }
@@ -468,6 +509,21 @@ class CompatApi(
      * 服务端只返回「**已有会话用过**」的 cwd —— 这天然就是用户自己的目录。
      * 不支持任意路径：cwd 决定 agent 的工作目录，传 /etc 就等于把任意目录交给模型。
      */
+    /**
+     * 拼出图片附件的下载地址（v0.24.0）。
+     *
+     * 宽高一起带上：宿主的 imageHostPath 接受完整引用，
+     * 缺少尺寸时可能拒绝或退回低分辨率版本。
+     */
+    fun attachmentUrl(id: String, width: Int, height: Int): String {
+        val base = hostBaseUrl.trimEnd(CH_SLASH) + API_PREFIX + "/chat/attachment"
+        val sb = StringBuilder(base)
+        sb.append("?id=").append(java.net.URLEncoder.encode(id, "UTF-8"))
+        if (width > 0) sb.append("&w=").append(width)
+        if (height > 0) sb.append("&h=").append(height)
+        return sb.toString()
+    }
+
     fun listWorkspaces(): Result<List<Workspace>> {
         val req = Request.Builder()
             .url(hostBaseUrl.trimEnd('/') + API_PREFIX + "/workspaces")

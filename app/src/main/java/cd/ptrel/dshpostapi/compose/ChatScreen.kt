@@ -1070,6 +1070,10 @@ private fun ChatViewModelMsg.toChatUi(): UiMessage {
             NetMessage.Role.Assistant -> MessageRole.ASSISTANT
         },
         content = src.text,
+        // v0.24.0：图片附件。渲染层（MessageAttachments）早就支持，
+        // 只是这条转换链一直没把数据带过来 —— 于是发完图回头看历史，
+        // 图片整条消失，只剩文字。
+        attachments = src.images,
         // 空思考内容要转 null —— 否则 UI 会展开一个空的思考区。
         reasoning = src.reasoning.takeIf { it.isNotEmpty() },
         status = when (src.status) {
