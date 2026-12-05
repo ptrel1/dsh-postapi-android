@@ -100,16 +100,64 @@ fun rememberAttachmentImage(attachment: Attachment, targetPx: Int): ImageBitmap?
         initialValue = null,
         attachment.data,
         attachment.path,
+        attachment.remoteUrl,
         targetPx,
     ) {
         value = withContext(Dispatchers.IO) {
-            // 落盘的从文件读，内联的走 base64 —— 渲染层只认字节，不关心存哪
-            val stored = if (attachment.isStored) AttachmentFiles.read(context, attachment.path) else null
-            decodeSampled(stored ?: Base64.decode(attachment.data, Base64.NO_WRAP), targetPx)
+            // 三种来源，优先级：本地文件 → 远程 URL → 内联 base64
+            //
+            // remoteUrl 是 v0.24.0 加的：历史里读回来的图片没有本地字节，
+            // 只有 /chat/history 给的附件 id。早先只处理了前两种，
+            // 于是 remoteUrl 一路走到 Base64.decode("", ...) ——
+            // 空数组、解码失败、返回 null、界面只剩占位框。
+            val bytes = when {
+                attachment.isStored -> AttachmentFiles.read(context, attachment.path)
+                !attachment.remoteUrl.isNullOrBlank() -> readRemote(context, attachment.remoteUrl)
+                else -> Base64.decode(attachment.data, Base64.NO_WRAP)
+            }
+            if (bytes == null || bytes.isEmpty()) null else decodeSampled(bytes, targetPx)
         }
     }
     return state
 }
+
+/**
+ * 从服务端取一张附件图（v0.24.0）。
+ *
+ * ## 为什么要带 Cookie
+ *
+ * /chat/attachment 是人通道，和 /chat/history 一样要会话 cookie。
+ * 用 HttpURLConnection 手动发 -- 图片是按字节流读的，没必要走 Retrofit/OkHttp
+ * 的 JSON 解析路径。
+ *
+ * ## 为什么不做磁盘缓存
+ *
+ * 服务端对附件返回了 immutable 缓存头，但 Android 的 HttpURLConnection
+ * 不做磁盘缓存。这里是「打开会话时一次性加载一屏图」，重复请求代价可接受；
+ * 真需要再加一层 LRU。
+ */
+private fun readRemote(context: android.content.Context, url: String): ByteArray? = runCatching {
+    val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+        connectTimeout = 10_000
+        readTimeout = 20_000
+        requestMethod = "GET"
+        // 与 CompatApi 用同一份 cookie（会话已登录）
+        // Cookie 从账号存储里取：CompatApi 的 cookieHeader 是私有实例方法，
+        // 渲染层拿不到；AccountStore 存着同一份（cookieName + cookieValue）。
+        cd.ptrel.dshpostapi.AccountStore.load(context)?.let { acc ->
+            if (acc.cookieValue.isNotEmpty()) {
+                setRequestProperty("Cookie", acc.cookieName + "=" + acc.cookieValue)
+            }
+        }
+        setRequestProperty("User-Agent", cd.ptrel.dshpostapi.UserAgent.VALUE)
+    }
+    try {
+        if (conn.responseCode !in 200..299) null
+        else conn.inputStream.use { it.readBytes() }
+    } finally {
+        conn.disconnect()
+    }
+}.getOrNull()
 
 private fun decodeSampled(bytes: ByteArray, targetPx: Int): ImageBitmap? = runCatching {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
