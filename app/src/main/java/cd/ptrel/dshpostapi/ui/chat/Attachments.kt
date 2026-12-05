@@ -152,8 +152,13 @@ private fun readRemote(context: android.content.Context, url: String): ByteArray
         setRequestProperty("User-Agent", cd.ptrel.dshpostapi.UserAgent.VALUE)
     }
     try {
-        if (conn.responseCode !in 200..299) null
-        else conn.inputStream.use { it.readBytes() }
+        val code = conn.responseCode
+        if (code !in 200..299) {
+            null
+        } else {
+            val b = conn.inputStream.use { it.readBytes() }
+            b
+        }
     } finally {
         conn.disconnect()
     }
