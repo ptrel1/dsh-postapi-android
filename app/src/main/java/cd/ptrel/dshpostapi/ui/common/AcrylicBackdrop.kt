@@ -116,6 +116,21 @@ object AcrylicBackdrop {
                 0.114f * (p and 0xFF) / 255f
         }
         lastLuma = if (pxs.isEmpty()) -1f else lumaSum / pxs.size
+        // 顺便记下平均色：色罩要保留壁纸的色系，不能一律压成灰。
+        if (pxs.isNotEmpty()) {
+            var rr = 0L; var gg = 0L; var bb = 0L
+            for (p in pxs) {
+                rr += ((p shr 16) and 0xFF).toLong()
+                gg += ((p shr 8) and 0xFF).toLong()
+                bb += (p and 0xFF).toLong()
+            }
+            val n = pxs.size.toLong()
+            avgColor = androidx.compose.ui.graphics.Color(
+                red = (rr / n).toInt() / 255f,
+                green = (gg / n).toInt() / 255f,
+                blue = (bb / n).toInt() / 255f,
+            )
+        }
         val result = blurred.asImageBitmap()
         cached = result
         cacheKey = key
@@ -186,7 +201,32 @@ object AcrylicBackdrop {
         return out
     }
 
-    /** 上次生成的图与它的平均亮度（0~1）。调用方据此决定色罩明暗。 */
+    /** 最近一次模糊图的平均色；null = 还没生成过。 */
+    @Volatile
+    var avgColor: androidx.compose.ui.graphics.Color? = null
+        private set
+
+    /**
+     * 生成一份色罩：取最近一次模糊图的平均色，按 [alpha] 压暗。
+     *
+     * 为什么不用固定中性灰：固定灰黑罩（0xFF121418）会把壁纸颜色压灰 ——
+     * 用户在深红壁纸上看到顶栏是灰紫、内容是饱和红，同一块玻璃两段颜色。
+     *
+     * 取平均色并压暗：既压住色相（文字对比稳定），又保留色系。
+     * 没有生成过图时退回中性深色（首次启动、无壁纸）。
+     */
+    fun tintFor(alpha: Float): androidx.compose.ui.graphics.Color {
+        val c = avgColor ?: return androidx.compose.ui.graphics.Color(0xFF121418).copy(alpha = alpha)
+        return androidx.compose.ui.graphics.Color(
+            red = c.red * 0.55f,
+            green = c.green * 0.55f,
+            blue = c.blue * 0.55f,
+            alpha = alpha,
+        )
+    }
+
+
+        /** 上次生成的图与它的平均亮度（0~1）。调用方据此决定色罩明暗。 */
     @Volatile
     var lastLuma: Float = -1f
         private set

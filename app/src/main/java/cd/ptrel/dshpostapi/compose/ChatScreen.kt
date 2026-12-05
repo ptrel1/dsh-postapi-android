@@ -690,7 +690,15 @@ fun ChatScreen(
                         pos.x.toInt(), pos.y.toInt(),
                         coords.size.width, coords.size.height,
                     )
-                    if (!r.contentEquals(topBarRect)) topBarRect = r
+                    if (!r.contentEquals(topBarRect)) {
+                        android.util.Log.i(
+                            "TopBarRect",
+                            "x=" + r[0] + " y=" + r[1] + " w=" + r[2] + " h=" + r[3] +
+                                " screen=" + acrylicContext.resources.displayMetrics.widthPixels +
+                                "x" + acrylicContext.resources.displayMetrics.heightPixels,
+                        )
+                        topBarRect = r
+                    }
                 },
                 // 空标题给占位文案，而不是留一条空白顶栏 ——
                 // 新会话在发出第一条消息前就是没有标题的，

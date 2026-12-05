@@ -210,7 +210,16 @@ fun InputBar(
     // 这才是磨砂玻璃的观感，也保证文字对比与壁纸无关。
     val glassTint = when {
         glassQuality == cd.ptrel.dshpostapi.ui.common.GlassQuality.OFF -> colors.card
-        acrylic != null -> androidx.compose.ui.graphics.Color(0xFF121418).copy(alpha = 0.55f)
+        acrylic != null -> {
+            // v0.24.1：色罩取**壁纸自身的平均色**，而不是固定中性灰。
+            //
+            // 固定灰黑罩会把壁纸的颜色压灰：用户在深红壁纸上看到顶栏是灰紫、
+            // 内容是饱和红 —— 同一块玻璃两段颜色，像拼上去的。
+            //
+            // 取平均色并压暗 55%，既压住色相（保证文字对比稳定），
+            // 又保留色系（与周围内容一致）。
+            cd.ptrel.dshpostapi.ui.common.AcrylicBackdrop.tintFor(0.55f)
+        }
         isDark -> colors.card.copy(alpha = 0.62f)
         else -> colors.card.copy(alpha = 0.70f)
     }

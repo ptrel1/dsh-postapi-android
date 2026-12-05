@@ -146,8 +146,21 @@ fun GlassSurface(
 
     // 色罩：深色主题用黑玻璃，浅色主题用白玻璃。
     // 不用 colorScheme.surface 是因为它带着主题色相，叠在照片上会显脏。
-    val tint = if (dark) Color.Black.copy(alpha = tintAlpha)
-    else Color.White.copy(alpha = tintAlpha)
+    // v0.24.1：有亚克力图时，色罩取**壁纸自身的平均色**，而不是主题黑白。
+    //
+    // 固定灰黑罩会把壁纸颜色压灰：用户在深红壁纸上看到顶栏是灰紫、
+    // 内容是饱和红，同一块玻璃两段颜色，像拼上去的。
+    // 取平均色并压暗既压住色相（文字对比稳定），又保留色系。
+    //
+    // 没有亚克力图时保持原逻辑（深色主题黑玻璃 / 浅色主题白玻璃）——
+    // 那是有意为之的「不跟壁纸走」，用在中性表面上是对的。
+    val tint = if (acrylic != null) {
+        AcrylicBackdrop.tintFor(tintAlpha)
+    } else if (dark) {
+        Color.Black.copy(alpha = tintAlpha)
+    } else {
+        Color.White.copy(alpha = tintAlpha)
+    }
 
     Box(
         modifier = modifier
