@@ -519,9 +519,8 @@ private fun SessionRow(
             //
             // 与聊天页输入栏同一个组件（SpinRing），语义一致：
             // 「有东西正在跑」。
-            cd.ptrel.dshpostapi.ui.common.SpinRing(
+            cd.ptrel.dshpostapi.ui.common.DshSpinner(
                 size = 12.dp,
-                strokeWidth = 1.5.dp,
                 color = MaterialTheme.colorScheme.primary,
             )
         }

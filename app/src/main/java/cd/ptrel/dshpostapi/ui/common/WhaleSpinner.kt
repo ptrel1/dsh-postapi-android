@@ -1,5 +1,7 @@
 package cd.ptrel.dshpostapi.ui.common
 
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -207,3 +209,108 @@ fun DeepDivingLabel(
     }
 }
 
+
+/**
+ * DSH 官方的运行指示圆环（v0.25.2）。
+ *
+ * ## 参数照搬宿主前端
+ *
+ * dedeepseek-harness/packages/client/ui-primitives/lib/StateDot.module.css：
+ *
+ * ```css
+ * .spinnerMotion { animation: dsh-state-dot-spin 1.5s linear infinite; }
+ * .spinnerArc    { animation: dsh-state-dot-dash 1.5s ease-in-out infinite; }
+ *
+ * @keyframes dsh-state-dot-dash {
+ *   0%   { stroke-dasharray: 12 150; stroke-dashoffset: 0;  }
+ *   50%  { stroke-dasharray: 24 150; stroke-dashoffset: -6; }
+ *   100% { stroke-dasharray: 12 150; stroke-dashoffset: 0;  }
+ * }
+ * ```
+ *
+ * 三条叠加的观感来源：
+ *   ① **整体匀速旋转**（1.5s 一圈）
+ *   ② **弧长起伏**（12 → 24 → 12，ease-in-out）—— 这就是「有肚子」的那部分
+ *   ③ **底下一圈 25% 不透明度的轨道**，让缺口也能看出这是个环
+ *
+ * 早先自己写的 SpinRing 只有 ①（匀速转一个固定弧），
+ * 看着像「卡住的圈在转」—— 没有长短变化就没有节奏感。
+ *
+ * ## 为什么 dashoffset 取「周长的 -6/150」
+ *
+ * CSS 里 12/24/6 是相对 r=9.5 的圆（周长 ≈ 59.7）定的数值。
+ * 这里按相同**比例**换算到实际半径，尺寸改小了观感不变。
+ */
+@Composable
+fun DshSpinner(
+    modifier: Modifier = Modifier,
+    size: Dp = 14.dp,
+    color: Color = MaterialTheme.colorScheme.primary,
+) {
+    val transition = rememberInfiniteTransition(label = "dsh-spin")
+
+    // ① 整体旋转：linear，1.5s 一圈
+    val rotation by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1500, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "rot",
+    )
+
+    // ② 弧长起伏：0 → 1 → 0 的三角波，用 ease-in-out 做缓冲
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            // 1500ms 一个完整周期，但 setup 里要跑 0→0.5→1，
+            // 所以这里用 0→1 配 RepeatMode.Reverse 再映射成三角波。
+            animation = tween(750, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "dash",
+    )
+
+    Canvas(modifier = modifier.size(size)) {
+        val radius = (this.size.minDimension - 2.dp.toPx()) / 2f
+        if (radius <= 0f) return@Canvas
+        val center = Offset(this.size.width / 2f, this.size.height / 2f)
+        val stroke = (this.size.minDimension * 0.14f).coerceAtLeast(1.2f)
+        val circleLen = 2f * Math.PI.toFloat() * radius
+
+        // ③ 轨道：整圈 25% 不透明度
+        drawCircle(
+            color = color.copy(alpha = 0.25f),
+            radius = radius,
+            center = center,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = stroke,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            ),
+        )
+
+        // ② 弧长：12/59.7 → 24/59.7 的周长比例
+        val minArc = circleLen * (12f / 59.7f)
+        val maxArc = circleLen * (24f / 59.7f)
+        val arcLen = minArc + (maxArc - minArc) * phase
+        // dashoffset 在 CSS 里是 -6/59.7，负值等于把弧往起点方向挪
+        val offsetArc = -circleLen * (6f / 59.7f) * phase
+
+        rotate(degrees = rotation, pivot = center) {
+            drawArc(
+                color = color,
+                startAngle = -90f + (offsetArc / circleLen) * 360f,
+                sweepAngle = (arcLen / circleLen) * 360f,
+                useCenter = false,
+                topLeft = Offset(center.x - radius, center.y - radius),
+                size = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = stroke,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                ),
+            )
+        }
+    }
+}

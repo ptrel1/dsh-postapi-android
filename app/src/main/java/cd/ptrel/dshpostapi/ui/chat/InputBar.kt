@@ -1,5 +1,6 @@
 package cd.ptrel.dshpostapi.ui.chat
 
+import cd.ptrel.dshpostapi.ui.common.DshSpinner
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -602,7 +603,7 @@ fun InputBar(
                     //
                     // 兜底用「进程正在运行」的通用符号（转圈）比复用品牌符号更合适：
                     // 两者一眼能区分，也符合「兜底要克制、不能喧宾夺主」的原则。
-                    SpinRing(size = 16.dp, strokeWidth = 2.dp)
+                    DshSpinner(size = 16.dp)
                     Spacer(Modifier.width(8.dp))
                 }
                 Spacer(Modifier.weight(1f))
