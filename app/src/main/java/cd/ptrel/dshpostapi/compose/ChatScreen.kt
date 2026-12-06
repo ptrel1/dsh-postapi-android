@@ -1,5 +1,20 @@
 package cd.ptrel.dshpostapi.compose
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.size
@@ -1123,113 +1138,300 @@ private typealias ChatViewModelMsg = NetMessage
  * 用户点「关闭」= 拒绝回答。这时必须给服务端一个结果，否则 agent 永远挂着。
  * 提交空 answers 让服务端按「未作答」处理。
  */
-@androidx.compose.runtime.Composable
+/**
+ * 待答问题面板（v0.25.0 重做，对齐 dsh-web）。
+ *
+ * ## 为什么改成底部卡片而不是居中弹窗
+ *
+ * ask_user_question 是**阻塞式**的：agent 停在工具调用里等回答。
+ * 用户需要一边看上面的对话（问题从哪来、上下文是什么），一边做选择。
+ * 居中模态框把整屏盖住，那点上下文就没了。
+ *
+ * ## 层级（对齐参考样式）
+ *
+ * ```
+ * 确认公司主体                        ⌄   ✕   ← 标题栏，可折叠
+ * 你入职的是哪家？                              ← 问题，加粗
+ * （搜索结果里有两个同名的「华睿」）            ← 说明，灰
+ *
+ * ╭─────────────────────────────────╮
+ * │ ①  华睿科技（iRayple）…          │           ← 选中态有边框
+ * │    [推荐]                        │           ← 第一个选项自动标记
+ * │    大华子公司，做机器视觉…       │           ← 详情，灰
+ * ╰─────────────────────────────────╯
+ * ╭─────────────────────────────────╮
+ * │ ②  杭州华睿信息技术…            │
+ * ╰─────────────────────────────────╯
+ *
+ * ‹ 1/2 ›              [跳过]  [提交]
+ * ```
+ */
+@Composable
 fun PendingQuestionDialog(
-    pending: cd.ptrel.dshpostapi.CompatApi.PendingQuestion,
-    onAnswer: (String, List<cd.ptrel.dshpostapi.CompatApi.AnswerItem>) -> Unit,
+    pending: CompatApi.PendingQuestion,
+    onAnswer: (String, List<CompatApi.AnswerItem>) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    // 每个问题各自的选择状态：questionId → 选中的标签集合
-    val selections = androidx.compose.runtime.remember(pending.callId) {
-        androidx.compose.runtime.mutableStateMapOf<String, MutableSet<String>>()
-    }
+    val scheme = MaterialTheme.colorScheme
+    val questions = pending.questions
+    // 逐题的选中态：questionId → 选中的标签集合
+    val selections = remember(pending.callId) { mutableStateMapOf<String, Set<String>>() }
     // 开放式输入：questionId → 文本
-    val customs = androidx.compose.runtime.remember(pending.callId) {
-        androidx.compose.runtime.mutableStateMapOf<String, String>()
-    }
+    val customs = remember(pending.callId) { mutableStateMapOf<String, String>() }
+    var page by remember(pending.callId) { mutableIntStateOf(0) }
+    var collapsed by remember(pending.callId) { mutableStateOf(false) }
 
-    androidx.compose.material3.AlertDialog(
+    val current = questions.getOrNull(page.coerceIn(0, (questions.size - 1).coerceAtLeast(0)))
+
+    Dialog(
         onDismissRequest = onDismiss,
-        title = {
-            androidx.compose.material3.Text(
-                text = pending.questions.firstOrNull()?.header?.takeIf { it.isNotBlank() } ?: "需要你的回答",
-                style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
-            )
-        },
-        text = {
-            androidx.compose.foundation.layout.Column(
-                modifier = androidx.compose.ui.Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(androidx.compose.foundation.rememberScrollState()),
-                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                // 底部对齐：卡片贴在下缘，上方留出对话
+                .padding(horizontal = 12.dp)
+                .padding(bottom = 92.dp),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = scheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                pending.questions.forEach { q ->
-                    androidx.compose.material3.Text(
-                        text = q.question,
-                        style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
-                    )
-                    q.detail?.takeIf { it.isNotBlank() }?.let {
-                        androidx.compose.material3.Text(
-                            text = it,
-                            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                Column {
+                    // ── 标题栏 ────────────────────────────────
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { collapsed = !collapsed }
+                            .padding(start = 20.dp, end = 8.dp, top = 14.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = current?.header?.takeIf { it.isNotBlank() } ?: "需要你的确认",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
                         )
+                        Icon(
+                            imageVector = AppIcons.ChevronDown,
+                            contentDescription = if (collapsed) "展开" else "收起",
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .graphicsLayer { rotationZ = if (collapsed) 180f else 0f },
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                            Text("✕", color = scheme.onSurfaceVariant)
+                        }
                     }
-                    if (q.options.isEmpty()) {
-                        // 开放输入
-                        androidx.compose.material3.OutlinedTextField(
-                            value = customs[q.id] ?: "",
-                            onValueChange = { customs[q.id] = it },
-                            label = { androidx.compose.material3.Text("输入你的回答") },
-                            modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
-                        )
-                    } else {
-                        q.options.forEach { opt ->
-                            val sel = selections.getOrPut(q.id) { mutableSetOf() }
-                            val checked = sel.contains(opt.label)
-                            androidx.compose.foundation.layout.Row(
-                                modifier = androidx.compose.ui.Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        if (q.multiSelect) {
-                                            if (checked) sel.remove(opt.label) else sel.add(opt.label)
-                                        } else {
-                                            sel.clear()
-                                            sel.add(opt.label)
-                                        }
-                                        // 触发重组：mutableStateMapOf 的值是普通 Set，需重新赋值
-                                        selections[q.id] = sel.toMutableSet()
-                                    }
-                                    .padding(vertical = 6.dp),
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                            ) {
-                                androidx.compose.material3.Checkbox(checked = checked, onCheckedChange = null)
-                                androidx.compose.material3.Text(
-                                    text = opt.label,
-                                    modifier = androidx.compose.ui.Modifier.padding(start = 8.dp),
-                                )
-                            }
-                            opt.description?.takeIf { it.isNotBlank() }?.let {
-                                androidx.compose.material3.Text(
+
+                    if (!collapsed && current != null) {
+                        // ── 问题正文 ──────────────────────────
+                        Column(Modifier.padding(horizontal = 20.dp)) {
+                            Text(
+                                text = current.question,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = scheme.onSurface,
+                            )
+                            current.detail?.takeIf { it.isNotBlank() }?.let {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
                                     text = it,
-                                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = androidx.compose.ui.Modifier.padding(start = 36.dp, bottom = 4.dp),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
                                 )
                             }
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+
+                        // ── 选项 / 开放输入 ──────────────────
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 340.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (current.options.isEmpty()) {
+                                OutlinedTextField(
+                                    value = customs[current.id] ?: "",
+                                    onValueChange = { customs[current.id] = it },
+                                    placeholder = { Text("输入你的回答") },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            } else {
+                                current.options.forEachIndexed { idx, opt ->
+                                    val sel = selections[current.id].orEmpty()
+                                    val checked = opt.label in sel
+                                    QuestionOptionCard(
+                                        index = idx + 1,
+                                        label = opt.label,
+                                        description = opt.description,
+                                        // 第一个选项标「推荐」：与 dsh-web 一致，
+                                        // 服务端不下发该字段，纯前端约定。
+                                        recommended = idx == 0,
+                                        checked = checked,
+                                        onClick = {
+                                            selections[current.id] = if (current.multiSelect) {
+                                                if (checked) sel - opt.label else sel + opt.label
+                                            } else {
+                                                setOf(opt.label)
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+
+                        // ── 动作行 ────────────────────────────
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            // 分页：多题时才出现
+                            if (questions.size > 1) {
+                                IconButton(
+                                    onClick = { if (page > 0) page-- },
+                                    enabled = page > 0,
+                                    modifier = Modifier.size(32.dp),
+                                ) { Text("‹") }
+                                Text(
+                                    text = (page + 1).toString() + "/" + questions.size,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
+                                )
+                                IconButton(
+                                    onClick = { if (page < questions.size - 1) page++ },
+                                    enabled = page < questions.size - 1,
+                                    modifier = Modifier.size(32.dp),
+                                ) { Text("›") }
+                            }
+                            Spacer(Modifier.weight(1f))
+                            // 跳过：把当前题留空提交（服务端按「没选」处理）
+                            TextButton(onClick = {
+                                val answers = questions.map { q ->
+                                    CompatApi.AnswerItem(
+                                        q.id,
+                                        selections[q.id]?.toList() ?: emptyList(),
+                                        customs[q.id]?.takeIf { it.isNotBlank() },
+                                    )
+                                }
+                                onAnswer(pending.callId, answers)
+                            }) { Text("跳过") }
+                            Spacer(Modifier.width(8.dp))
+                            Button(
+                                onClick = {
+                                    val answers = questions.map { q ->
+                                        CompatApi.AnswerItem(
+                                            q.id,
+                                            selections[q.id]?.toList() ?: emptyList(),
+                                            customs[q.id]?.takeIf { it.isNotBlank() },
+                                        )
+                                    }
+                                    onAnswer(pending.callId, answers)
+                                },
+                            ) { Text("提交") }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            androidx.compose.material3.TextButton(
-                onClick = {
-                    val answers = pending.questions.map { q ->
-                        val sel = selections[q.id]?.toList() ?: emptyList()
-                        val custom = customs[q.id]?.takeIf { it.isNotBlank() }
-                        cd.ptrel.dshpostapi.CompatApi.AnswerItem(q.id, sel, custom)
-                    }
-                    onAnswer(pending.callId, answers)
-                },
-            ) { androidx.compose.material3.Text("提交") }
-        },
-        dismissButton = {
-            androidx.compose.material3.TextButton(onClick = onDismiss) {
-                androidx.compose.material3.Text("关闭")
+        }
+    }
+}
+
+/**
+ * 单个选项卡片。
+ *
+ * 选中态用**边框 + 底色**双重标识：只改边框在一堆深色卡片里不够显眼，
+ * 只改底色又会被壁纸干扰。
+ */
+@Composable
+private fun QuestionOptionCard(
+    index: Int,
+    label: String,
+    description: String?,
+    recommended: Boolean,
+    checked: Boolean,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val borderColor = if (checked) scheme.primary else scheme.outlineVariant
+    val bg = if (checked) scheme.primary.copy(alpha = 0.08f) else androidx.compose.ui.graphics.Color.Transparent
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg)
+            .border(if (checked) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        // 圆形序号
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(scheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = index.toString(),
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal,
+                ),
+                color = scheme.onSurface,
+            )
+            if (recommended) {
+                Spacer(Modifier.height(4.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(scheme.primary.copy(alpha = 0.16f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = "推荐",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.primary,
+                    )
+                }
             }
-        },
-    )
+            description?.takeIf { it.isNotBlank() }?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
 }
 
 /**

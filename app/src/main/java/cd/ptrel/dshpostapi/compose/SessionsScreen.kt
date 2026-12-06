@@ -511,10 +511,18 @@ private fun SessionRow(
         // 服务端 /sessions 一直有 running 字段，客户端却没解析 —— 用户看不出
         // 哪个会话在后台跑，只能挨个点进去确认。列表页最该一眼看出的就是这件事。
         if (row.running) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .background(MaterialTheme.colorScheme.primary, CircleShape),
+            // v0.25.1：实心点改成旋转圆环。
+            //
+            // 实心点的问题是「它是状态还是装饰」分不清 —— 一个 8dp 的蓝点
+            // 既可能是「正在运行」，也可能只是某种标记。
+            // 圆环的**运动本身**就是信号：静止的点需要解释，转动的圆环不需要。
+            //
+            // 与聊天页输入栏同一个组件（SpinRing），语义一致：
+            // 「有东西正在跑」。
+            cd.ptrel.dshpostapi.ui.common.SpinRing(
+                size = 12.dp,
+                strokeWidth = 1.5.dp,
+                color = MaterialTheme.colorScheme.primary,
             )
         }
         Column(modifier = Modifier.weight(1f)) {

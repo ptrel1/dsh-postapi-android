@@ -367,6 +367,13 @@ class ChatScreenViewModel(
                             }
                             is WatchFrame.Done -> reload()
                             is WatchFrame.Questions -> {
+                                // TEMP DIAG：确认问题帧到达与内容
+                                android.util.Log.i(
+                                    "AskDiag",
+                                    "questions callId=" + frame.pending.callId +
+                                        " count=" + frame.pending.questions.size +
+                                        " opts=" + frame.pending.questions.firstOrNull()?.options?.size,
+                                )
                                 _state.update { it.copy(pendingQuestion = frame.pending) }
                             }
                             is WatchFrame.Failed -> { /* 下面统一重连 */ }
