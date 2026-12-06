@@ -160,6 +160,8 @@ fun InputBar(
      * 裁出来、降采样、模糊。因为输入栏位置固定，这张图**只在壁纸或尺寸变化时重算**。
      */
     acrylic: androidx.compose.ui.graphics.ImageBitmap? = null,
+    /** 同一份切片的平均色（v0.24.4）。色罩要跟图配套，不能用全局最后一次的。 */
+    acrylicSlice: cd.ptrel.dshpostapi.ui.common.AcrylicBackdrop.Slice? = null,
     /** 点缩略图右上角的 ✕ 移除这张。 */
     onRemovePendingImage: (Int) -> Unit = {},
     onTextFieldFocused: () -> Unit = {},
@@ -218,7 +220,7 @@ fun InputBar(
             //
             // 取平均色并压暗 55%，既压住色相（保证文字对比稳定），
             // 又保留色系（与周围内容一致）。
-            cd.ptrel.dshpostapi.ui.common.AcrylicBackdrop.tintFor(0.55f)
+            cd.ptrel.dshpostapi.ui.common.AcrylicBackdrop.tintFor(acrylicSlice, 0.55f)
         }
         isDark -> colors.card.copy(alpha = 0.62f)
         else -> colors.card.copy(alpha = 0.70f)

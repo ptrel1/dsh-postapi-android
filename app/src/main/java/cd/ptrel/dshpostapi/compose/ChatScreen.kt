@@ -436,7 +436,7 @@ fun ChatScreen(
      */
     val acrylicDensity = androidx.compose.ui.platform.LocalDensity.current
     val acrylicContext = LocalContext.current
-    val acrylicImage by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+    val acrylicSlice by androidx.compose.runtime.produceState<cd.ptrel.dshpostapi.ui.common.AcrylicBackdrop.Slice?>(
         initialValue = null,
         backgroundPath, inputBarRect.contentHashCode(), acrylicDensity.density,
     ) {
@@ -446,7 +446,7 @@ fun ChatScreen(
         } else {
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 val screen = acrylicContext.resources.displayMetrics
-                cd.ptrel.dshpostapi.ui.common.AcrylicBackdrop.build(
+                cd.ptrel.dshpostapi.ui.common.AcrylicBackdrop.buildSlice(
                     path = backgroundPath,
                     left = rect[0],
                     top = rect[1],
@@ -467,7 +467,7 @@ fun ChatScreen(
      * 背后是壁纸的固定区域，算一次就长期有效。
      */
     var topBarRect by remember { mutableStateOf(intArrayOf()) }
-    val topBarAcrylic by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+    val topBarSlice by androidx.compose.runtime.produceState<cd.ptrel.dshpostapi.ui.common.AcrylicBackdrop.Slice?>(
         initialValue = null,
         backgroundPath, topBarRect.contentHashCode(), acrylicDensity.density,
     ) {
@@ -477,7 +477,7 @@ fun ChatScreen(
         } else {
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 val screen = acrylicContext.resources.displayMetrics
-                cd.ptrel.dshpostapi.ui.common.AcrylicBackdrop.build(
+                cd.ptrel.dshpostapi.ui.common.AcrylicBackdrop.buildSlice(
                     path = backgroundPath,
                     left = rect[0],
                     top = rect[1],
@@ -710,7 +710,8 @@ fun ChatScreen(
                 onSettings = { showSettings = true },
                 // v0.23.1：顶栏也用亚克力 —— 它和输入栏是同一个角色
                 //（悬浮在内容之上的固定条），材质不一致会显得拼凑。
-                acrylic = topBarAcrylic,
+                acrylic = topBarSlice?.image,
+                acrylicSlice = topBarSlice,
             )
         },
     ) { padding ->
@@ -855,7 +856,8 @@ fun ChatScreen(
                         )
                         if (!newRect.contentEquals(inputBarRect)) inputBarRect = newRect
                     },
-                acrylic = acrylicImage,
+                acrylic = acrylicSlice?.image,
+                acrylicSlice = acrylicSlice,
                 text = input,
                 onTextChange = { input = it },
                 // DSH 侧没有「思考档位」开关（模型由服务端决定）。

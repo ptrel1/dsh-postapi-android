@@ -40,6 +40,8 @@ fun ChatTopBar(
     modifier: Modifier = Modifier,
     /** 顶栏区域的亚克力背景（v0.23.1）。null = 退回纯色玻璃。 */
     acrylic: androidx.compose.ui.graphics.ImageBitmap? = null,
+    /** 同一份切片的平均色（v0.24.4）。色罩要跟图配套。 */
+    acrylicSlice: cd.ptrel.dshpostapi.ui.common.AcrylicBackdrop.Slice? = null,
 ) {
     // v0.17.0：顶栏变成玻璃表面。
     //
@@ -52,7 +54,7 @@ fun ChatTopBar(
         cornerRadius = 0.dp,
         // v0.17.3：0.80 → 0.68。0.80 压得住字但玻璃感全无（看起来就是一块灰板）。
         // 0.68 配合标题文字的阴影，兼顾两者。
-        tintAlpha = 0.68f,
+        tintAlpha = 0.50f,
         // 贴边的顶栏紧挨状态栏，顶部内高光会与状态栏区域糊成一片，关掉。
         topHighlight = false,
         // v0.18.3：上深下透。
@@ -62,6 +64,7 @@ fun ChatTopBar(
         // 往下逐渐透明，与内容自然衔接。
         fadeBottom = true,
         acrylic = acrylic,
+        acrylicSlice = acrylicSlice,
     ) {
     Row(
         modifier = Modifier

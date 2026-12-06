@@ -125,7 +125,8 @@ object AcrylicBackdrop {
                 bb += (p and 0xFF).toLong()
             }
             val n = pxs.size.toLong()
-            avgColor = androidx.compose.ui.graphics.Color(
+            avgColorKey = key
+            avgColorValue = androidx.compose.ui.graphics.Color(
                 red = (rr / n).toInt() / 255f,
                 green = (gg / n).toInt() / 255f,
                 blue = (bb / n).toInt() / 255f,
@@ -203,8 +204,8 @@ object AcrylicBackdrop {
 
     /** 最近一次模糊图的平均色；null = 还没生成过。 */
     @Volatile
-    var avgColor: androidx.compose.ui.graphics.Color? = null
-        private set
+    private var avgColorKey: String? = null
+    var avgColorValue: androidx.compose.ui.graphics.Color? = null
 
     /**
      * 生成一份色罩：取最近一次模糊图的平均色，按 [alpha] 压暗。
@@ -215,8 +216,25 @@ object AcrylicBackdrop {
      * 取平均色并压暗：既压住色相（文字对比稳定），又保留色系。
      * 没有生成过图时退回中性深色（首次启动、无壁纸）。
      */
-    fun tintFor(alpha: Float): androidx.compose.ui.graphics.Color {
-        val c = avgColor ?: return androidx.compose.ui.graphics.Color(0xFF121418).copy(alpha = alpha)
+    /**
+     * 一次生成的结果：图 + 它自己的平均色 + 平均亮度。
+     *
+     * ⚠️ v0.24.4：平均色**必须跟图绑在一起**。
+     *
+     * 早先它是个全局单值（object 的字段）：顶栏与输入栏各调一次 build()，
+     * 后算的覆盖先算的，tintFor() 读到的永远是最后一次 ——
+     * 于是顶栏可能拿到输入栏的颜色，表现为发灰、与紧邻内容不同色系。
+     */
+    data class Slice(
+        val image: androidx.compose.ui.graphics.ImageBitmap,
+        val avgColor: androidx.compose.ui.graphics.Color,
+        val luma: Float,
+    )
+
+    /** 由某一份切片的平均色生成色罩。传 null 时退回中性深色。 */
+    fun tintFor(slice: Slice?, alpha: Float): androidx.compose.ui.graphics.Color {
+        val c = slice?.avgColor
+            ?: return androidx.compose.ui.graphics.Color(0xFF121418).copy(alpha = alpha)
         return androidx.compose.ui.graphics.Color(
             red = c.red * 0.55f,
             green = c.green * 0.55f,
@@ -230,6 +248,29 @@ object AcrylicBackdrop {
     @Volatile
     var lastLuma: Float = -1f
         private set
+
+    /**
+     * 生成切片并带上它自己的平均色（v0.24.4）。
+     *
+     * 内部转调 [build]，再返回**刚算好的那份**平均色。
+     * 调用方拿到的是「这一块」的颜色，而不是「最后一次生成的」。
+     */
+    @Synchronized
+    fun buildSlice(
+        path: String?,
+        left: Int,
+        top: Int,
+        width: Int,
+        height: Int,
+        screenW: Int,
+        screenH: Int,
+        blurRadius: Int = 18,
+    ): Slice? {
+        val img = build(path, left, top, width, height, screenW, screenH, blurRadius) ?: return null
+        // build() 刚写完 avgColorValue；同一线程内紧接着读，不会有竞争。
+        val color = avgColorValue ?: androidx.compose.ui.graphics.Color(0xFF121418)
+        return Slice(img, color, lastLuma)
+    }
 
     /** 壁纸或布局变化时清缓存。 */
     @Synchronized

@@ -136,6 +136,8 @@ fun GlassSurface(
      * 由调用方用 AcrylicBackdrop.build() 生成，因为只有它知道自己在屏幕上的坐标。
      */
     acrylic: androidx.compose.ui.graphics.ImageBitmap? = null,
+    /** 同一份切片的平均色（v0.24.4）。 */
+    acrylicSlice: AcrylicBackdrop.Slice? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -155,7 +157,7 @@ fun GlassSurface(
     // 没有亚克力图时保持原逻辑（深色主题黑玻璃 / 浅色主题白玻璃）——
     // 那是有意为之的「不跟壁纸走」，用在中性表面上是对的。
     val tint = if (acrylic != null) {
-        AcrylicBackdrop.tintFor(tintAlpha)
+        AcrylicBackdrop.tintFor(acrylicSlice, tintAlpha)
     } else if (dark) {
         Color.Black.copy(alpha = tintAlpha)
     } else {
