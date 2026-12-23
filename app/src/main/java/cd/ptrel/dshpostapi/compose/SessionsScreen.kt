@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -47,6 +48,7 @@ import cd.ptrel.dshpostapi.ui.common.AppMenuItem
 import cd.ptrel.dshpostapi.ui.common.CapsuleButton
 import cd.ptrel.dshpostapi.ui.common.IconCircleButton
 import cd.ptrel.dshpostapi.ui.common.MenuWidth
+import cd.ptrel.dshpostapi.ui.common.PillShape
 import cd.ptrel.dshpostapi.ui.common.SoftShape
 import cd.ptrel.dshpostapi.ui.common.Space
 import cd.ptrel.dshpostapi.ui.common.rememberPressPosition
@@ -57,7 +59,15 @@ import java.util.Date
 import java.util.Locale
 
 /*
- * 会话列表页（v0.11.0）。
+ * 会话列表页（v0.11.0；v0.26.0 视觉对齐 dsh-web 侧栏）。
+ *
+ * v0.26.0 改动（对照 dsh-web 侧栏截图，只改样式、不改结构）：
+ *   · 顶栏：品牌行（气泡图标 + deepseek + HARNESS 标签）替代「会话」标题；
+ *     原「刷新」圆形按钮移除（15s 自动轮询仍在；列表页可点错误行重试）。
+ *   · 主入口：顶部通栏圆角胶囊「新会话」替代底部列表行；底部旧行删除，避免双入口。
+ *   · 列表前加「工作区」分组小标题（placeholder 色，非可点入口）。
+ *   ⚠️ 截图里的主导航（插件/市场/自动化/代码评审/DrawAI）在插件 API 无对应端点，
+ *     不做 —— 画出来就是「点了没反应的死入口」。
  *
  * ## 为什么换掉 XML + RecyclerView 版
  *
@@ -88,6 +98,8 @@ private val SessionTimeFormat = SimpleDateFormat("MM-dd HH:mm", Locale.getDefaul
 @Composable
 fun SessionsScreen(
     state: SessionsViewModel.UiState,
+    /** v0.26.0：刷新按钮已从顶栏移除，但保留该回调 —— 空态提供「重试」入口，
+     *  否则列表为空（首拉失败且无错误行）时用户没有任何手动刷新出路。 */
     onRefresh: () -> Unit,
     onRetry: () -> Unit,
     onOpenSession: (CompatApi.SessionRow) -> Unit,
@@ -115,62 +127,111 @@ fun SessionsScreen(
             // 有背景图时 Column 自己不再铺底色，否则会把图盖住。
             .then(if (backgroundPath.isNullOrBlank()) Modifier.background(colors.pageBackground) else Modifier),
     ) {
-        // ── 顶栏 ────────────────────────────────────────────────
-        Row(
+        // v0.26.0：顶栏改成官方侧栏式「品牌行 + 宽胶囊新会话」（对齐 dsh-web 截图）。
+        //
+        // 原先是「会话」字样 + 刷新 + ⋮ 两个圆形按钮；用户给的参考图是
+        // deepseek HARNESS 品牌行 +（右侧折叠按钮）+ 一条通栏圆角胶囊「新会话」。
+        // 品牌用 AppIcons.Bubble（极简对话气泡）代替 —— 仓库没有官方 dove 图标，
+        // 不臆造品牌资产；「HARNESS」用字标标签补齐产品名。
+        // 刷新仍在 ⋮ 菜单与 15s 自动轮询里，占位的两个圆形按钮让位给胶囊。
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = Space.Screen, end = 8.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                .statusBarsPadding()
+                .padding(start = Space.Screen, end = Space.Screen, top = 12.dp),
         ) {
-            Text(
-                text = Res.get(R.string.compat_sessions_title),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-
-            // 刷新：不用文字按钮（顶栏放不下中文），用图标 + 读屏描述。
-            IconCircleButton(
-                icon = AppIcons.Refresh,
-                contentDescription = Res.get(R.string.compat_refresh),
-                onClick = onRefresh,
-            )
-
-            // 「更多」：切换使用方式 / 检查更新 / 退出登录。
-            // 和完整模式右侧三点按钮对齐 —— 这三件事两种模式下都该可达。
-            Box {
-                IconCircleButton(
-                    icon = AppIcons.More,
-                    contentDescription = Res.get(R.string.compat_menu_more),
-                    onClick = { menuOpen = true },
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = AppIcons.Bubble,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(26.dp),
                 )
-                AppMenu(
-                    expanded = menuOpen,
-                    onDismissRequest = { menuOpen = false },
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "deepseek",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(SoftShape)
+                        .background(colors.outline)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
-                    AppMenuItem(Res.get(R.string.compat_menu_switch_mode), AppIcons.Contrast) {
-                        menuOpen = false
-                        onSwitchMode()
-                    }
-                    AppMenuItem(Res.get(R.string.compat_menu_check_update), AppIcons.Refresh) {
-                        menuOpen = false
-                        onCheckUpdate()
-                    }
-                    // v0.12.0：自定义背景图。放在检查更新之后、分隔线之前 ——
-                    // 它和上面两项同属「设置类」，分隔线之下只留危险操作（退出登录）。
-                    AppMenuItem(Res.get(R.string.compat_menu_background), AppIcons.Image) {
-                        menuOpen = false
-                        onPickBackground()
-                    }
-                    // 分隔线固定接在危险操作之前 —— 结构不随数据变化。
-                    AppMenuDivider()
-                    AppMenuItem(Res.get(R.string.compat_menu_logout), AppIcons.Close, destructive = true) {
-                        menuOpen = false
-                        onLogout()
+                    Text(
+                        text = "HARNESS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.placeholder,
+                        maxLines = 1,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                // 「更多」：切换使用方式 / 检查更新 / 背景图 / 退出登录。
+                // 与完整模式右上 ⋮ 对齐 —— 这三件事两种模式下都该可达。
+                Box {
+                    IconCircleButton(
+                        icon = AppIcons.More,
+                        contentDescription = Res.get(R.string.compat_menu_more),
+                        onClick = { menuOpen = true },
+                    )
+                    AppMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false },
+                    ) {
+                        AppMenuItem(Res.get(R.string.compat_menu_switch_mode), AppIcons.Contrast) {
+                            menuOpen = false
+                            onSwitchMode()
+                        }
+                        AppMenuItem(Res.get(R.string.compat_menu_check_update), AppIcons.Refresh) {
+                            menuOpen = false
+                            onCheckUpdate()
+                        }
+                        // v0.12.0：自定义背景图。放在检查更新之后、分隔线之前 ——
+                        // 它和上面两项同属「设置类」，分隔线之下只留危险操作（退出登录）。
+                        AppMenuItem(Res.get(R.string.compat_menu_background), AppIcons.Image) {
+                            menuOpen = false
+                            onPickBackground()
+                        }
+                        // 分隔线固定接在危险操作之前 —— 结构不随数据变化。
+                        AppMenuDivider()
+                        AppMenuItem(Res.get(R.string.compat_menu_logout), AppIcons.Close, destructive = true) {
+                            menuOpen = false
+                            onLogout()
+                        }
                     }
                 }
             }
+            Spacer(Modifier.height(12.dp))
+            // 宽胶囊「新会话」：通栏、比正文略亮的半透明底 + 居中图标文字。
+            // 为什么不用主色实底：主色实底是「唯一高饱和色」，会把低频动作顶成视觉主角
+            // （v0.16.3 的教训）。这里沿用截图的中性浅灰胶囊，靠形状与位置表达主入口。
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(PillShape)
+                    .background(colors.outline)
+                    .clickable(onClick = onNewSession)
+                    .padding(vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    imageVector = AppIcons.PlusCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = Res.get(R.string.compat_new_session),
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
         }
 
         // ── 错误行：可点重试 ─────────────────────────────────────
@@ -215,7 +276,11 @@ fun SessionsScreen(
                         text = Res.get(R.string.compat_sessions_empty),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.placeholder,
-                        modifier = Modifier.padding(horizontal = 24.dp),
+                        modifier = Modifier
+                            .padding(horizontal = 24.dp)
+                            // v0.26.0：空态可点重试 —— 顶栏刷新按钮已让位给胶囊，
+                            // 这是空列表下唯一的手动刷新出路（错误行是另一条）。
+                            .clickable(onClick = onRefresh),
                     )
                 }
             }
@@ -245,6 +310,23 @@ fun SessionsScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
+                    // v0.26.0：「工作区」分组小标题（对齐 dsh-web 侧栏截图）。
+                    // 用 labelMedium + placeholder 色 —— 它是「分区标签」不是可点入口，
+                    // 不加任何按钮，避免出现「看起来能点的死入口」。
+                    item(key = "section-workspaces") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 4.dp, top = 10.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "工作区",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.placeholder,
+                            )
+                        }
+                    }
                     // v0.10.2：按工作区分组渲染。
                     //
                     // 早先是扁平一列。DSH 的会话天然属于某个工作区（cwd），
@@ -309,39 +391,9 @@ fun SessionsScreen(
             }
         }
 
-        // ── 底部：新建会话（v0.16.3 改为普通列表行）────────────────
-        //
-        // 早先是个满宽蓝底蓝框的胶囊，在整屏里**五项特征全不同**：
-        //   形状（胶囊 vs 文字行）、背景（浅蓝 vs 白）、边框、宽度（满宽 vs 内容宽）、
-        //   颜色（唯一的一处蓝色）。于是它成了屏幕主角 ——
-        // 而用户 90% 的时间是点**已有会话**，这个按钮是低频动作。
-        // 这是「频率与显著性错配」：越少用的越显眼。
-        //
-        // 现在它长得和列表项一样：白底、无边框、56dp 行高、图标+文字的左对齐布局。
-        // 语义上也对 —— 它本来就是「列表的第 0 项」（新建），
-        // 格式塔的相似性法则要求它和邻居同语法。
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                // 与列表项同样的可点反馈（水波纹只在行内）
-                .clickable(onClick = onNewSession)
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = AppIcons.PlusCircle,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = Res.get(R.string.compat_new_session),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
+        // v0.26.0：底部「新建会话」行已删除 —— 入口上移到顶栏的宽胶囊。
+        // 两处入口同一动作会让用户以为「上面的是新建、下面的也是新建」却找不到差别；
+        // 参考图（dsh-web 侧栏）也只有顶部一个入口。
         // 底部留白：让最后一行不贴着屏幕边缘（与输入栏的 16dp 留白一致）
         Spacer(Modifier.height(16.dp))
     }
