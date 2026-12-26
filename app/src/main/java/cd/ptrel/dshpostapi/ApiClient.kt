@@ -44,13 +44,18 @@ object ApiClient {
      *   - write 10s：请求体只几百字节，不需要长等。
      *
      * 不配置任何 Cache：登录响应含凭据，绝不能落盘。
+     *
+     * ⚠️ 不要写 `retryOnConnectionFailure(false)`（2026-12-26 移除）：
+     *   手机在 Wi-Fi ↔ 移动数据之间切换后，连接池里的旧连接立刻失效；
+     *   OkHttp 默认 true 会丢掉旧连接、换新连接重试一次；关掉后这次登录
+     *   直接以 `IOException: Connection reset` 失败（界面表现为「无法连接服务器，
+     *   请检查网络或地址是否正确 network: connection reset」），再点一次才成功。
      */
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(10, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(false)
             .build()
     }
 
