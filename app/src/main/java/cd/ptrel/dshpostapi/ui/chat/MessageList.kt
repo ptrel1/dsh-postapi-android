@@ -68,9 +68,6 @@ import cd.ptrel.dshpostapi.ui.common.rememberPressPosition
 import cd.ptrel.dshpostapi.ui.markdown.MarkdownText
 import cd.ptrel.dshpostapi.ui.markdown.MarkdownWithMath
 import cd.ptrel.dshpostapi.ui.theme.ChatColors
-import cd.ptrel.dshpostapi.ui.common.DeepDivingLabel
-import cd.ptrel.dshpostapi.ui.common.WhaleTail
-import cd.ptrel.dshpostapi.ui.common.deepDivingColor
 import cd.ptrel.dshpostapi.compose.NetMessage
 import cd.ptrel.dshpostapi.ui.common.BreathingAlpha
 import cd.ptrel.dshpostapi.ui.theme.LocalChatColors
@@ -257,20 +254,12 @@ fun MessageList(
          * 塞进消息会让它跟消息一起被复制/被缓存，语义也错（它不是消息）。
          * 独立 item 有独立的 key，滚动位置与增量更新都更干净。
          */
-        if (busy) {
-            item(key = "__diving__") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // v0.15.6：官方用的是**鲸鱼尾巴**（16x16 描边路径）+ deep-diving 蓝。
-                    // 早先用的是整条鲸鱼 logo + 次要灰，与官方差距明显（用户截图指出）。
-                    WhaleTail(size = 16.dp, swishing = true)
-                    androidx.compose.foundation.layout.Spacer(Modifier.size(6.dp))
-                    DeepDivingLabel(
-                        startedAt = busyStartedAt,
-                        color = deepDivingColor(),
-                    )
-                }
-            }
-        }
+        // v0.27.0：**「深度求索中，用时 X」不再作为列表最后一项**。
+        //
+        // 它的位置在列表里 ⇒ 流式时内容在它前面不断长高、followBottom 每帧追底，
+        // 这一行被反复推下去又拉回来 ⇒ 用户看到「一直在上下跳」
+        //（网页端是 turn-process 摘要，固定在这一轮顶部，故无此现象）。
+        // 现在移到 ChatScreen 的固定层（输入栏上方），不参与列表滚动。
     }
 }
 

@@ -101,8 +101,17 @@ android {
         //      状态存 AppPrefs.desktop_mode（显示偏好，退出登录**不清**）。
         // 为什么是 Patch：两项是 bug 修复/UI 精简；桌面版切换虽是新功能，但只是一个显示开关，
         //   不改存储契约（新增独立 key）、不改变既有交互路径、无 API 变化。
-        versionCode = 104
-        versionName = "0.26.0"
+        // v0.27.0（Minor，code 113，2026-12-26）：
+        //   ① 登录 OkHttp 移除 retryOnConnectionFailure(false) —— Wi-Fi↔移动数据切换后连接池里的
+        //      旧连接失效时，OkHttp 默认会换新连接重试一次，避免第一次登录以 Connection reset 失败；
+        //   ② 收录 0.26.0-diag8 发布时尚未提交的界面改动：用时行与输入栏同 Column（不再重叠）、
+        //      「深度求索中」移到固定层（对齐网页端 turn-process）、背景遮罩 scrim 拖动即时生效、
+        //      followBottom 指纹加入高度与数据侧长度（思考阶段也保持贴底）；
+        //   ③ 清理排查亚克力时加的临时诊断日志（AcrylicDiag / DiagLog acrylic 行）。
+        // 为什么是 Minor：含用户可见的界面行为变化（深度求索行位置、遮罩实时生效）；
+        //   存储契约 / API 不变。
+        versionCode = 113
+        versionName = "0.27.0"
     }
 
     buildFeatures {

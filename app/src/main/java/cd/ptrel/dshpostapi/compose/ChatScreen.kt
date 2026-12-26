@@ -139,6 +139,8 @@ fun SettingsSheet(
     onSwitchMode: (() -> Unit)? = null,
     /** 退出登录（危险操作，单独分组）。 */
     onLogout: (() -> Unit)? = null,
+    /** 背景遮罩强度变化（v0.27.0）。ChatScreen 借此立刻重绘 AppBackground。 */
+    onScrimChange: ((Float) -> Unit)? = null,
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val colors = LocalChatColors.current
@@ -199,6 +201,9 @@ fun SettingsSheet(
                     onValueChange = {
                         scrim = it
                         AppPrefs.setScrimAlpha(ctx, it)
+                        // v0.27.0：通知外层 —— 只写 prefs 不会触发重组（见 ChatScreen 的
+                        // scrimAlpha 说明）。
+                        onScrimChange?.invoke(it)
                     },
                 )
 
@@ -428,6 +433,17 @@ fun ChatScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     var input by remember { mutableStateOf("") }
+
+    // v0.27.0：背景遮罩强度提升为 ChatScreen 的状态。
+    //
+    // 原来它只存在于 SettingsSheet 内部的 remember 里 —— 拖动滑块写进了 AppPrefs，
+    // 但 AppBackground 用的 remember 只读一次，于是「拖了没反应，重进才生效」。
+    // 现在在这里持有，SettingsSheet 改了它 → AppBackground 立刻重组。
+    val scrimCtx = androidx.compose.ui.platform.LocalContext.current
+    var scrimAlpha by remember {
+        val saved = cd.ptrel.dshpostapi.AppPrefs.getScrimAlpha(scrimCtx)
+        mutableStateOf(if (saved < 0f) 0.55f else saved)
+    }
 
     /** 输入栏实测高度（px→dp）。用于给消息列表留底部空间 —— 见 contentPadding。 */
     var inputBarHeight by remember { mutableStateOf(0.dp) }
@@ -667,11 +683,30 @@ fun ChatScreen(
     LaunchedEffect(listState, locked) {
         if (!locked) return@LaunchedEffect
         snapshotFlow {
-            // 布局指纹：总项数 + 最后一个可见项的下标与偏移。
-            // 任何会让内容变高的变化（新 token、操作栏、工具条目展开）都会改动它。
+            // 布局指纹：总项数 + 最后一个可见项的下标 + 偏移 + **高度**。
+            //
+            // v0.27.0：必须含高度。早先是 Triple(totalItemsCount, last.index, last.offset) ——
+            // 移走列表末尾的 `__diving__` 之后，流式时长高的就是最后一条 assistant 消息
+            // 本身：它的下标与顶边 offset 都不变，只有底边在往下长 ⇒ 指纹不变
+            // ⇒ followBottom 不触发 ⇒ 用户看到「加载时不再自动贴底」。
+            // 加 `last.size` 后：最后一项每长高一截，指纹就变一次，与原来一样跟底。
             val info = listState.layoutInfo
             val last = info.visibleItemsInfo.lastOrNull()
-            Triple(info.totalItemsCount, last?.index ?: -1, last?.offset ?: 0)
+            // v0.27.0：再加**数据侧长度**。
+            //
+            // 思考阶段内容被 ProcessPanel 的 heightIn(max = TailHeight) 封顶（96dp）
+            // ⇒ 最后一项的 size 不再变 ⇒ 布局指纹卡住 ⇒ followBottom 不触发。
+            // 用户反馈「思考没保持底部」。数据侧长度（reasoning + content）
+            // 在思考继续写时会变，补上这个信号即可。
+            val tailMsg = state.messages.lastOrNull()
+            listOf(
+                info.totalItemsCount,
+                last?.index ?: -1,
+                last?.offset ?: 0,
+                last?.size ?: 0,
+                tailMsg?.reasoning?.length ?: 0,
+                tailMsg?.text?.length ?: 0,
+            )
         }.collect {
             if (listState.isScrollInProgress) return@collect
             if (!locked) return@collect
@@ -687,7 +722,7 @@ fun ChatScreen(
 
     // v0.12.0：与会话列表同一套背景（用户设一次，两页都生效）。
     // 包在 Scaffold 外面：Scaffold 会自己铺底色，包里面等于被盖住。
-    AppBackground(path = backgroundPath) {
+    AppBackground(path = backgroundPath, scrimOverride = scrimAlpha) {
     Scaffold(
         // 透明底：Scaffold 默认用 colorScheme.background 铺满整块，
         // 会把外层的 AppBackground 完全盖住（会话列表那边没 Scaffold，
@@ -850,9 +885,40 @@ fun ChatScreen(
                 )
             }
 
+            // v0.27.0：「深度求索中，用时 X」改为**固定层**（对齐网页端 turn-process 的位置）。
+            //
+            // 早先它是 MessageList 的最后一项 —— 流式时内容在它前面不断长高、
+            // followBottom 每帧追底，这一行被反复推下去又拉回来 ⇒ 用户反馈
+            //「左下角的用时一直在上下跳」。移出列表后不参与滚动，位置稳定。
+            //
+            // ⚠️ v0.27.0 二次：**与输入栏放进同一个 Column**（不再用 `inputBarHeight` 手算底部偏移）。
+            // 上次的 `padding(bottom = inputBarHeight + 8.dp)` 在真机上与输入栏重叠 ——
+            // 手算测量值不可靠（测的是外框、且首帧/状态切换时还会滞后）。
+            // 放进 Column 后「用时行在输入栏正上方」由布局顺序保证，不依赖任何测量。
+            androidx.compose.foundation.layout.Column(
+                modifier = Modifier
+                    .align(androidx.compose.ui.Alignment.BottomCenter)
+                    .fillMaxWidth(),
+            ) {
+                if (state.busy) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 32.dp, bottom = 8.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        cd.ptrel.dshpostapi.ui.common.WhaleTail(size = 16.dp, swishing = true)
+                        androidx.compose.foundation.layout.Spacer(Modifier.size(6.dp))
+                        cd.ptrel.dshpostapi.ui.common.DeepDivingLabel(
+                            startedAt = state.busyStartedAt,
+                            color = cd.ptrel.dshpostapi.ui.common.deepDivingColor(),
+                        )
+                    }
+                }
+
             InputBar(
                 modifier = androidx.compose.ui.Modifier
-                    .align(androidx.compose.ui.Alignment.BottomCenter)
+                    .fillMaxWidth()
                     // v0.18.4：量出输入栏真实高度，给消息列表留出**恰好**的底部空间。
                     //
                     // 写死 220dp 时单行输入栏只占 ~120dp，多出的 100dp 表现为
@@ -910,6 +976,7 @@ fun ChatScreen(
                 statsPanelOpen = false,
                 onOpenStatsPanel = {},
             )
+            } // ← Column(BottomCenter) 闭合
             // ── v0.18.5：两个跳转按钮 ────────────────────────────────
             //
             // 只在**不在底部**时出现。理由：在底部时这两个按钮都是「我已经在的位置」，
@@ -942,6 +1009,7 @@ fun ChatScreen(
                     onCheckUpdate = onCheckUpdate,
                     onSwitchMode = onSwitchMode,
                     onLogout = onLogout,
+                    onScrimChange = { scrimAlpha = it },
                 )
             }
 

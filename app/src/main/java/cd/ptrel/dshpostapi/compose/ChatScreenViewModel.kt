@@ -175,6 +175,27 @@ class ChatScreenViewModel(
     private var selfTurn: Int = -1
 
     /**
+     * 当前 busy 是不是由 **watch 通道的外部轮** 置的（v0.27.0）。
+     *
+     * ## 为什么必须区分
+     *
+     * 网页面板/另一端发起的轮次经 /chat/watch 进来：TurnStart 把 busy 置 true，
+     * TurnEnd 把 busy 置 false。问题是一轮里会推**多个** turn-start / turn-end
+     *（step 边界、子代理、工具调用都会推）：
+     *
+     *    TurnStart → busy=true, busyStartedAt=T0
+     *    TurnEnd   → busy=false, busyStartedAt=0
+     *    TurnStart → busy=true, busyStartedAt=T1  ← 计时从 0 重来
+     *
+     * 表现就是「左下角用时抖动、反复从 0 开始」。
+     * 见 DeepDivingLabel 的 remember(startedAt)。
+     *
+     * 区分后：TurnEnd 只清「watch 置的 busy」，本端 send() 的 busy 由 stream 的
+     * finally 清（v0.16.4 的约定，不能动）；本端在跑时 TurnEnd 不碰 busyStartedAt。
+     */
+    private var busyFromWatch: Boolean = false
+
+    /**
      * 本设备的客户端标识（v0.17.5）。
      *
      * 进程内固定即可 —— 它的用途是「区分同一会话的不同发起方」，
@@ -340,15 +361,30 @@ class ChatScreenViewModel(
                                 // v0.15.8：每轮开始换新消息 id —— 多轮不能拼在同一条上。
                                 externalTurnSeq++
                                 currentExternalId = "external-" + externalTurnSeq
+                                // v0.27.0：**按 turn 归并计时**。
+                                //
+                                // 宿主一轮里会发多次 assistant-stream（思考/工具/子代理
+                                // 各一段），每段都有一条 turn-start / turn-end，**turn 号相同**。
+                                // 早先每个 turn-start 都重设 busyStartedAt、每个 turn-end
+                                // 都清 busy，于是「用时」反复从 0 开始（用户反馈的抖动）。
+                                // 现在：同一 turn 内不重设起点；turn 变了才重启计时。
+                                watchedTurn = frame.turn
                                 if (!_state.value.busy) {
+                                    busyFromWatch = true
                                     _state.update {
                                         it.copy(busy = true, busyStartedAt = android.os.SystemClock.elapsedRealtime())
                                     }
                                 }
                             }
                             is WatchFrame.TurnEnd -> {
-                                // v0.15.8：先把这条外部消息收尾，再清 busy ——
+                                // v0.15.8：先把这条外部消息收尾 ——
                                 // 否则它一直停在 Streaming，下一轮的 Text 会追加上去。
+                                //
+                                // 注意 **不要清 busy**：turn-end 是某个 assistant-stream
+                                // 的结束，不是整轮结束（一轮会有多条）。清掉会让下一段的
+                                // turn-start 把 busyStartedAt 重写成 now。
+                                // 真正的「这一轮完了」由 Done 帧表达（见下面的 Done 分支）。
+                                // ⚠️ 早先这里把 busy 清成 false（v0.15.2 起），这是抖动的根因。
                                 finishExternal()
                                 // v0.15.8：本轮结束说明提问已被回答（或取消）—— 关掉弹窗。
                                 //
@@ -361,11 +397,16 @@ class ChatScreenViewModel(
                                     if (st.pendingQuestion == null) st
                                     else st.copy(pendingQuestion = null)
                                 }
-                                if (_state.value.busy) {
+                            }
+                            is WatchFrame.Done -> {
+                                // v0.27.0：**整轮**真正的结束（turn/end）在这里 —— 清掉
+                                // watch 置的 busy。本端 send 的 busy 仍归 stream 的 finally。
+                                if (busyFromWatch && _state.value.busy) {
+                                    busyFromWatch = false
                                     _state.update { it.copy(busy = false, busyStartedAt = 0L) }
                                 }
+                                reload()
                             }
-                            is WatchFrame.Done -> reload()
                             is WatchFrame.Questions -> {
                                 // TEMP DIAG：确认问题帧到达与内容
                                 android.util.Log.i(
@@ -504,6 +545,8 @@ class ChatScreenViewModel(
         val replyId = nextId("a")
         val placeholder = NetMessage(replyId, NetMessage.Role.Assistant, status = NetMessage.Status.Streaming)
 
+        // v0.27.0：本端发起 → busy 归本端（不要被后续 watch 的 TurnEnd 清掉）
+        busyFromWatch = false
         _state.update {
             it.copy(
                 messages = it.messages + userMsg + placeholder,
@@ -594,6 +637,7 @@ class ChatScreenViewModel(
                 //
                 // 正常结束、抛异常、被 cancel 都会走到这里 —— busy 一定要清，
                 // 否则界面永远停在「深度求索中」。
+                busyFromWatch = false
                 _state.update { it.copy(busy = false, busyStartedAt = 0L) }
                 // 把仍在 Streaming 的回复收尾（异常/取消路径下不会有 Done 帧）
                 _state.update { st ->
@@ -615,6 +659,7 @@ class ChatScreenViewModel(
     fun stop() {
         streamJob?.cancel()
         streamJob = null
+        busyFromWatch = false
         _state.update { st ->
             st.copy(
                 busy = false,

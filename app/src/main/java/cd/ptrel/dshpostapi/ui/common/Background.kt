@@ -41,13 +41,23 @@ import java.io.File
 fun AppBackground(
     path: String?,
     modifier: Modifier = Modifier,
+    /**
+     * 遮罩强度覆盖（v0.27.0）。
+     *
+     * 设置弹层拖动滑块时立刻重绘需要它：早先这里 `remember { getScrimAlpha() }`
+     * 只在首次组合读一次，滑块写了 prefs 也不会重新读 —— 表现为「拖了没反应，
+     * 退出重进才生效」。外层把可观察状态传进来即可。
+     *
+     * null = 退回读 prefs（保持原行为）。
+     */
+    scrimOverride: Float? = null,
     content: @Composable () -> Unit,
 ) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     // v0.20.0：遮罩强度可调。未设置（<0）时用主题默认 ——
     // 深色主题更重（浅色文字需要更暗的底），这与原本的行为一致。
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val userScrim = remember { cd.ptrel.dshpostapi.AppPrefs.getScrimAlpha(ctx) }
+    val userScrim = scrimOverride ?: remember { cd.ptrel.dshpostapi.AppPrefs.getScrimAlpha(ctx) }
     val scrimAlpha = if (userScrim < 0f) {
         if (dark) SCRIM_ALPHA_DARK else SCRIM_ALPHA_LIGHT
     } else {
