@@ -66,6 +66,9 @@ class DshStreamClient(
                 // 早先只给 UI 一句「HTTP xxx」，排查时看不到服务端说了什么。
                 val bodyText = try { response.body?.string().orEmpty().take(300) } catch (e: Exception) { "<read failed>" }
                 android.util.Log.w("WatchDiag", "watch failed code=" + response.code + " body=" + bodyText)
+                // v0.27.6：诊断日志也记一条 —— 真机上 adb logcat 拿不到，
+                // 上传的 client log 里原本只有「disconnected, attempt=N」，看不出失败原因。
+                cd.ptrel.dshpostapi.compose.DiagLog.add("watch", "HTTP " + response.code + " " + bodyText.replace('\n', ' ').take(120))
                 trySend(WatchFrame.Failed(if (response.code == 401) "登录已失效，请重新登录" else "HTTP " + response.code))
                 close()
                 return@callbackFlow
@@ -85,9 +88,14 @@ class DshStreamClient(
                 if (payload.isEmpty()) continue
                 parseWatch(payload)?.let { trySend(it) }
             }
+            // v0.27.6：走到这里 = 流**正常结束**（服务端关连接，或读到了 EOF）。
+            // 区分「服务端主动结束」与「网络异常」是排查断线原因的关键一步。
+            DiagLog.add("watch", "stream EOF (server closed)")
             close()
         } catch (e: IOException) {
             android.util.Log.w("WatchDiag", "watch IOException: " + e.javaClass.simpleName + " " + e.message)
+            // v0.27.6：真机上只看上传的 client log —— 把异常类型与消息记进去
+            DiagLog.add("watch", "IOException " + e.javaClass.simpleName + ": " + e.message)
             // 主动取消（页面退出/切会话）不是故障，不报错。
             if (!call.isCanceled()) trySend(WatchFrame.Failed("网络中断：" + (e.message ?: "未知")))
             close()
@@ -99,6 +107,7 @@ class DshStreamClient(
                 "WatchDiag",
                 "watch EXCEPTION: " + e.javaClass.name + " : " + e.message + " | " + e.stackTraceToString(),
             )
+            DiagLog.add("watch", "EXCEPTION " + e.javaClass.name + ": " + e.message)
             trySend(WatchFrame.Failed("读取失败：" + (e.message ?: e.javaClass.simpleName)))
             close()
         }

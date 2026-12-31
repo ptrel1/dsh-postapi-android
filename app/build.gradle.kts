@@ -129,8 +129,11 @@ android {
         //   解码时按等级预烘焙（0 关 / 1 轻 4px / 2 中 9px / 3 强 16px，与网页端同值），
         //   长边上限 1920 并同比缩放模糊半径；渲染期只是 Image(bitmap)，无运行时模糊。
         //   设置面板新增「壁纸模糊」分段选择（SegmentedSwitch）。
-        versionCode = 118
-        versionName = "0.27.5"
+        // v0.27.6（Patch）：把 watch 断线原因写进 DiagLog（上传的 client log 原只有
+        //   「disconnected, attempt=N」，看不到失败原因）—— HTTP 状态码 / IOException /
+        //   EXCEPTION / 服务端主动 EOF 四种，下次上传日志就能定位断线是网络层还是服务端。
+        versionCode = 119
+        versionName = "0.27.6"
     }
 
     buildFeatures {
