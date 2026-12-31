@@ -51,13 +51,12 @@ object UpdateClient {
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .writeTimeout(10, TimeUnit.SECONDS)
-            // ⚠️ 这一层**关掉**，重试交给应用层（Updates.attemptFetch）。
-            //
-            // 早先这里开了 true，想着「检查是幂等 GET，重试无副作用」。
-            // 但应用层也有一次重试，两层叠加后最坏是 2×N 次请求、等待时间翻倍 ——
-            // 而超时已经从 5s 放宽到 10s，首次建连那个失败场景应用层重试就够。
-            // 单层重试的另一个好处：失败次数可预期，日志好读。
-            .retryOnConnectionFailure(false)
+            // ⚠️ v0.27.3：**不再关掉** retryOnConnectionFailure。
+            // 与 ApiClient 同一条教训（2026-12-26 移除那处）：手机在 Wi-Fi ↔ 移动数据
+            // 之间切换后，连接池里的旧连接立刻失效；关掉后第一次请求直接以
+            // `IOException: connection reset` 失败。OkHttp 默认 true 会自动换新连接重试一次。
+            // 代价（应用层 Updates.attemptFetch 也有一次重试）叠加也只是多一两次，可接受。
+            .retryOnConnectionFailure(true)
             .build()
     }
 
@@ -68,8 +67,9 @@ object UpdateClient {
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(10, TimeUnit.SECONDS)
-            // 进度回调按块触发，自动重试会让"已下一半"变成两倍流量，关掉。
-            .retryOnConnectionFailure(false)
+            // v0.27.3：同样恢复 true —— Wi-Fi 切换后连接池旧连接失效时，
+            // 没有重试会让下载直接失败（用户得手动再来一次）。
+            .retryOnConnectionFailure(true)
             .build()
     }
 
