@@ -120,8 +120,13 @@ android {
         //   —— 会话行 / 「显示更多」左侧缩进到 32dp（工作区标题 16dp + 16dp 层级缩进）。
         // v0.27.3（Patch）：UpdateClient 的两处 retryOnConnectionFailure(false) 恢复 true
         //   —— 与 ApiClient 同一条教训：Wi-Fi ↔ 移动数据切换后旧连接失效，不重试就直接失败。
-        versionCode = 116
-        versionName = "0.27.3"
+        // v0.27.4（Patch）：
+        //   · 「深度求索中」与上一段文字重叠 —— MessageList 的 bottom padding 补上该行高度（busy 时 +40dp）；
+        //     「跳到本题」按钮同口径下移。
+        //   · 每个请求附带 X-App-Version / X-App-Code 头（服务端 access-log 记录 App 版本，
+        //     修掉 UA slice(0,120) 把 DSHApp/<版本> 截掉 → 日志分不出装上哪个版本的问题）。
+        versionCode = 117
+        versionName = "0.27.4"
     }
 
     buildFeatures {

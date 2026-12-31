@@ -1062,9 +1062,11 @@ fun ChatScreen(
                     modifier = Modifier
                         .align(androidx.compose.ui.Alignment.BottomEnd)
                         // 输入栏高度 + 一点余量：贴着输入栏上沿，不压住它
+                        // v0.27.4：busy 时再加「深度求索中」行的高度（与列表 bottom padding 同口径）
                         .padding(
                             end = 16.dp,
-                            bottom = (if (inputBarHeight > 0.dp) inputBarHeight else 140.dp) + 12.dp,
+                            bottom = (if (inputBarHeight > 0.dp) inputBarHeight else 140.dp) + 12.dp +
+                                (if (state.busy) 40.dp else 0.dp),
                         ),
                     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
                 ) {

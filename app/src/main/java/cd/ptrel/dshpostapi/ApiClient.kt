@@ -53,6 +53,8 @@ object ApiClient {
      */
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            // v0.27.4：每个请求带 X-App-Version / X-App-Code（服务端 access-log 记录）
+            .addInterceptor(AppVersionHeader.interceptor)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(10, TimeUnit.SECONDS)

@@ -244,7 +244,10 @@ class ComposeChatActivity : ComponentActivity() {
      *   带 readTimeout(0) 的副本，所以这里不必预先调超时。
      */
     private fun okHttpOf(@Suppress("UNUSED_PARAMETER") api: CompatApi): okhttp3.OkHttpClient =
-        okhttp3.OkHttpClient.Builder().build()
+        okhttp3.OkHttpClient.Builder()
+            // v0.27.4：流式请求同样带 X-App-Version / X-App-Code
+            .addInterceptor(cd.ptrel.dshpostapi.AppVersionHeader.interceptor)
+            .build()
 
     companion object {
         const val EXTRA_SESSION_ID = "session_id"

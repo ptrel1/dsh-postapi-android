@@ -150,6 +150,9 @@ private fun readRemote(context: android.content.Context, url: String): ByteArray
             }
         }
         setRequestProperty("User-Agent", cd.ptrel.dshpostapi.UserAgent.VALUE)
+        // v0.27.4：与 OkHttp 通道同一份版本头（服务端 access-log 记录用）
+        setRequestProperty(cd.ptrel.dshpostapi.AppVersionHeader.HEADER_VERSION, cd.ptrel.dshpostapi.BuildConfig.VERSION_NAME)
+        setRequestProperty(cd.ptrel.dshpostapi.AppVersionHeader.HEADER_CODE, cd.ptrel.dshpostapi.BuildConfig.VERSION_CODE.toString())
     }
     try {
         val code = conn.responseCode
