@@ -152,6 +152,8 @@ class CompatApi(
     private val client: OkHttpClient = OkHttpClient.Builder()
         // v0.27.4：每个请求带 X-App-Version / X-App-Code（服务端 access-log 记录）
         .addInterceptor(AppVersionHeader.interceptor)
+        // v0.27.7：连接阶段诊断（DNS/connect 成功失败写 DiagLog）
+        .eventListener(NetDiag.listener)
         .connectTimeout(10, TimeUnit.SECONDS)
         // 读超时给足：SSE 在模型思考时可能几十秒没有新数据，但我们有心跳（15s 一次）。
         .readTimeout(120, TimeUnit.SECONDS)

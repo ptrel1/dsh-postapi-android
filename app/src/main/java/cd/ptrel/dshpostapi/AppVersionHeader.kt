@@ -25,11 +25,48 @@ object AppVersionHeader {
     const val HEADER_VERSION = "X-App-Version"
     const val HEADER_CODE = "X-App-Code"
 
+    /**
+     * 当前网络类型（v0.27.7）：wifi / cellular / ethernet / vpn / none / unknown。
+     *
+     * 排查「连 Wi-Fi 就连不上」时，只有手机 IP 分不出是 Wi-Fi 还是移动数据
+     * （同一个运营商宽带和手机流量甚至可能同段）。显式头上报，服务端日志一眼可辨。
+     */
+    const val HEADER_NET = "X-Net-Type"
+
+    @Volatile
+    private var appContext: android.content.Context? = null
+
+    /** 由 DshApp.onCreate 调用；没初始化时 netType() 返回 unknown。 */
+    fun init(context: android.content.Context) {
+        appContext = context.applicationContext
+    }
+
+    /** 读当前网络类型。读不到（无权限/异常）返回 unknown —— 只是诊断字段，绝不影响请求。 */
+    fun netType(): String {
+        val ctx = appContext ?: return "unknown"
+        return try {
+            val cm = ctx.getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
+                as? android.net.ConnectivityManager ?: return "unknown"
+            val network = cm.activeNetwork ?: return "none"
+            val caps = cm.getNetworkCapabilities(network) ?: return "none"
+            when {
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) -> "vpn"
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+                else -> "other"
+            }
+        } catch (e: Exception) {
+            "unknown"
+        }
+    }
+
     val interceptor: Interceptor = Interceptor { chain ->
         val req = chain.request()
         val withHeaders = req.newBuilder()
             .header(HEADER_VERSION, BuildConfig.VERSION_NAME)
             .header(HEADER_CODE, BuildConfig.VERSION_CODE.toString())
+            .header(HEADER_NET, netType())
             .build()
         chain.proceed(withHeaders)
     }

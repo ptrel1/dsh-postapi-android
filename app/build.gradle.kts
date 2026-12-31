@@ -132,8 +132,13 @@ android {
         // v0.27.6（Patch）：把 watch 断线原因写进 DiagLog（上传的 client log 原只有
         //   「disconnected, attempt=N」，看不到失败原因）—— HTTP 状态码 / IOException /
         //   EXCEPTION / 服务端主动 EOF 四种，下次上传日志就能定位断线是网络层还是服务端。
-        versionCode = 119
-        versionName = "0.27.6"
+        // v0.27.7（Patch）：诊断模式加「网络诊断」——
+        //   · 每个请求带 X-Net-Type: wifi/cellular（判据不再靠手机 IP 猜）
+        //   · OkHttp EventListener：DNS 结果 / connect 成功失败（写入 DiagLog）
+        //   · watch 失败后直连探针（另开新 TCP 连接 3s）→ 区分连不上 vs 被 RST
+        //   · 网络切换（NETWORK_UP/LOST）记入 DiagLog；watch 日志带 net=
+        versionCode = 120
+        versionName = "0.27.7"
     }
 
     buildFeatures {

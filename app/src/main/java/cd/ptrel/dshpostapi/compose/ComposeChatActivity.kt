@@ -247,6 +247,8 @@ class ComposeChatActivity : ComponentActivity() {
         okhttp3.OkHttpClient.Builder()
             // v0.27.4：流式请求同样带 X-App-Version / X-App-Code
             .addInterceptor(cd.ptrel.dshpostapi.AppVersionHeader.interceptor)
+            // v0.27.7：连接阶段诊断（流式/watch 用这条客户端）
+            .eventListener(cd.ptrel.dshpostapi.NetDiag.listener)
             .build()
 
     companion object {

@@ -48,6 +48,8 @@ object UpdateClient {
         OkHttpClient.Builder()
             // v0.27.4：每个请求带 X-App-Version / X-App-Code（服务端 access-log 记录）
             .addInterceptor(AppVersionHeader.interceptor)
+            // v0.27.7：连接阶段诊断（检查更新/下载也记 DNS/connect）
+            .eventListener(NetDiag.listener)
             // 5s 对**首次**建连（DNS + TLS）偏紧，实测「第一次失败、第二次成功」
             // —— 第二次时连接池里已有活连接。放宽到 10s。
             .connectTimeout(10, TimeUnit.SECONDS)
@@ -66,6 +68,8 @@ object UpdateClient {
         OkHttpClient.Builder()
             // v0.27.4：每个请求带 X-App-Version / X-App-Code（服务端 access-log 记录）
             .addInterceptor(AppVersionHeader.interceptor)
+            // v0.27.7：连接阶段诊断（检查更新/下载也记 DNS/connect）
+            .eventListener(NetDiag.listener)
             // 下载会持续几十秒以上，给足建连时间；readTimeout 才是"卡死"的判据：
             // 30s 内一个字节都没到，说明链路真的死了，此时报错让用户重试比干等更好。
             .connectTimeout(10, TimeUnit.SECONDS)

@@ -96,6 +96,9 @@ class DshStreamClient(
             android.util.Log.w("WatchDiag", "watch IOException: " + e.javaClass.simpleName + " " + e.message)
             // v0.27.6：真机上只看上传的 client log —— 把异常类型与消息记进去
             DiagLog.add("watch", "IOException " + e.javaClass.simpleName + ": " + e.message)
+            // v0.27.7：watch 挂了就另开一条新 TCP 连接探一下 ——
+            // 区分「连不上（路径断）」还是「连上了被 RST」。
+            cd.ptrel.dshpostapi.NetDiag.probeAsync(request.url.host, request.url.port)
             // 主动取消（页面退出/切会话）不是故障，不报错。
             if (!call.isCanceled()) trySend(WatchFrame.Failed("网络中断：" + (e.message ?: "未知")))
             close()

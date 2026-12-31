@@ -3,6 +3,8 @@
 
     <!-- 必需权限：与 DSH 服务通信（mobile-login 与 /api/* 都需要） -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- v0.27.7：网络诊断（X-Net-Type 头 / 网络切换日志）需要读当前网络类型；属普通权限，无需运行时申请 -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!--
       「检查更新」用：拉起系统安装器安装下载好的 APK。

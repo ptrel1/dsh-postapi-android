@@ -40,6 +40,13 @@ class DshApp : Application() {
         // 这条来自 SimpleChat 的既有约定，移植时容易漏 —— 它不报编译错，只在运行时炸。
         cd.ptrel.dshpostapi.data.Res.init(this)
 
+        // v0.27.7：网络诊断（X-Net-Type 头 / 连接阶段日志 / 网络切换记录）。
+        // 两件都自己兜住异常 —— Application.onCreate 抛异常会整个 App 崩。
+        try {
+            AppVersionHeader.init(this)
+            NetDiag.registerNetworkCallback(this)
+        } catch (e: Exception) { /* 诊断初始化失败不影响功能 */ }
+
         try {
             IO.execute { AccountStore.warmUp(this) }
         } catch (e: Exception) {
