@@ -542,7 +542,8 @@ private fun ShowMoreRow(hidden: Int, onClick: () -> Unit) {
             .clip(SoftShape)
             .clickable(onClick = onClick)
             .heightIn(min = 40.dp)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            // v0.27.2：跟会话行同一缩进（同属工作区子项）。
+            .padding(start = 32.dp, top = 6.dp, end = 12.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -677,7 +678,9 @@ private fun SessionRow(
                 onLongClick = { pinMenuOpen = true },
             )
             .heightIn(min = 46.dp)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            // v0.27.2：左侧缩进 —— 工作区标题 16dp 起，会话行再缩 16dp（= 32dp）。
+            // 不加缩进时两者左边界几乎对齐（16 vs 12），展开后看不出「这些是子项」。
+            .padding(start = 32.dp, top = 8.dp, end = 12.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {

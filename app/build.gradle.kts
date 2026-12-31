@@ -116,8 +116,10 @@ android {
         //   ③ 本地置顶：长按会话行 → 置顶/取消置顶（仅本机 AppPrefs，服务端无置顶接口）；
         //   ④ 顶栏加搜索：纯客户端按标题/sessionId 过滤。
         // 只是列表页的显示与交互，不动任何 API 契约与存储格式 → Patch。
-        versionCode = 114
-        versionName = "0.27.1"
+        // v0.27.2（Patch）：展开工作区后会话行没有缩进，看不出层级关系
+        //   —— 会话行 / 「显示更多」左侧缩进到 32dp（工作区标题 16dp + 16dp 层级缩进）。
+        versionCode = 115
+        versionName = "0.27.2"
     }
 
     buildFeatures {
