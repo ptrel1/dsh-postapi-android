@@ -51,6 +51,14 @@ fun AppBackground(
      * null = 退回读 prefs（保持原行为）。
      */
     scrimOverride: Float? = null,
+    /**
+     * 壁纸模糊等级覆盖（v0.27.5）。
+     *
+     * 同 [scrimOverride] 的道理：设置里切等级时要立刻重绘。
+     * 0 = 关闭（原图）／1 轻 4px／2 中 9px／3 强 16px —— 与 dsh-liquid-glass 同值。
+     * null = 退回读 prefs。
+     */
+    blurOverride: Int? = null,
     content: @Composable () -> Unit,
 ) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -58,6 +66,8 @@ fun AppBackground(
     // 深色主题更重（浅色文字需要更暗的底），这与原本的行为一致。
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val userScrim = scrimOverride ?: remember { cd.ptrel.dshpostapi.AppPrefs.getScrimAlpha(ctx) }
+    val blurLevel = (blurOverride ?: remember { cd.ptrel.dshpostapi.AppPrefs.getWallpaperBlur(ctx) })
+        .coerceIn(0, 3)
     val scrimAlpha = if (userScrim < 0f) {
         if (dark) SCRIM_ALPHA_DARK else SCRIM_ALPHA_LIGHT
     } else {
@@ -86,8 +96,9 @@ fun AppBackground(
             0L
         }
     }
-    // 键 = 路径 + 时间戳；任一变都重新解码。
-    val cacheKey = (path ?: "") + "#" + stamp
+    // 键 = 路径 + 时间戳 + 模糊等级；任一变都重新解码/重烘焙。
+    // v0.27.5：等级进 key —— 切等级时等级变 → key 变 → 触发重新烘焙（而不是复用旧图）。
+    val cacheKey = (path ?: "") + "#" + stamp + "#" + blurLevel
     var image by remember(cacheKey) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     LaunchedEffect(cacheKey) {
         image = if (path.isNullOrBlank()) {
@@ -97,7 +108,12 @@ fun AppBackground(
                 try {
                     val f = File(path)
                     if (!f.isFile) null
-                    else BitmapFactory.decodeFile(path)?.asImageBitmap()
+                    else {
+                        // v0.27.5：解码后按等级预烘焙（学习 dsh-liquid-glass 的 preblur）。
+                        // 只在这里做一次：之后渲染期只是 Image(bitmap)，没有运行时模糊。
+                        val raw = BitmapFactory.decodeFile(path)
+                        if (raw == null) null else WallpaperBlur.bake(raw, blurLevel).asImageBitmap()
+                    }
                 } catch (e: Exception) {
                     // 文件被删/损坏：静默退回纯色，不让背景问题影响主功能
                     null

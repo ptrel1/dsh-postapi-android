@@ -141,6 +141,8 @@ fun SettingsSheet(
     onLogout: (() -> Unit)? = null,
     /** 背景遮罩强度变化（v0.27.0）。ChatScreen 借此立刻重绘 AppBackground。 */
     onScrimChange: ((Float) -> Unit)? = null,
+    /** 壁纸模糊等级变化（v0.27.5）。同上 —— 让 AppBackground 立刻重烘焙。 */
+    onBlurChange: ((Int) -> Unit)? = null,
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val colors = LocalChatColors.current
@@ -154,6 +156,8 @@ fun SettingsSheet(
         val saved = AppPrefs.getScrimAlpha(ctx)
         mutableStateOf(if (saved < 0f) 0.55f else saved)
     }
+    // v0.27.5：壁纸模糊等级（0 关 / 1 轻 / 2 中 / 3 强）
+    var blurLevel by remember { mutableStateOf(AppPrefs.getWallpaperBlur(ctx)) }
 
     // 用 AlertDialog 而不是 ModalBottomSheet：
     // 后者在 Compose 里需要额外依赖，且与当前页的 edge-to-edge 配合要额外调。
@@ -173,7 +177,9 @@ fun SettingsSheet(
         },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                // v0.27.5：加「壁纸模糊」一节后行长了一屏 —— 小屏上会超出对话框，
+                // 给内容列加竖向滚动，避免最后几项（退出登录）被裁掉。
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             ) {
                 // v0.20.0：从会话列表的 ⋮ 菜单搬过来。
                 //
@@ -206,6 +212,45 @@ fun SettingsSheet(
                         onScrimChange?.invoke(it)
                     },
                 )
+
+                // v0.27.5：壁纸模糊等级（学习 dsh-liquid-glass 的 Wallpaper blur）。
+                //
+                // 与「背景遮罩」是两件事：遮罩是把壁纸压暗保对比度，模糊是把壁纸
+                // 糊成磨砂底 —— 两者可叠加（网页端也是两个独立滑块）。
+                // 模糊是**预烘焙**（AppBackground 解码时糊一次），不是运行时 filter。
+                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                    Text(
+                        text = "壁纸模糊",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = when (blurLevel) {
+                            0 -> "关闭 · 壁纸保持原图"
+                            1 -> "轻 · 4px，细节还在"
+                            2 -> "中 · 9px，磨砂感"
+                            else -> "强 · 16px，只留色块"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.placeholder,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    cd.ptrel.dshpostapi.ui.common.SegmentedSwitch(
+                        options = listOf(0, 1, 2, 3),
+                        selected = blurLevel,
+                        onSelect = {
+                            blurLevel = it
+                            AppPrefs.setWallpaperBlur(ctx, it)
+                            onBlurChange?.invoke(it)
+                        },
+                        label = { level -> when (level) {
+                            0 -> "关"
+                            1 -> "轻"
+                            2 -> "中"
+                            else -> "强"
+                        } },
+                    )
+                }
 
                 // v0.22.1：配色跟随壁纸。
                 //
@@ -443,6 +488,12 @@ fun ChatScreen(
     var scrimAlpha by remember {
         val saved = cd.ptrel.dshpostapi.AppPrefs.getScrimAlpha(scrimCtx)
         mutableStateOf(if (saved < 0f) 0.55f else saved)
+    }
+
+    // v0.27.5：壁纸模糊等级（0 关 / 1 轻 / 2 中 / 3 强）。同 scrimAlpha：
+    // 外层持有、SettingsSheet 改它 → AppBackground 立刻重烘焙（不再需要退出重进）。
+    var blurLevel by remember {
+        mutableStateOf(cd.ptrel.dshpostapi.AppPrefs.getWallpaperBlur(scrimCtx))
     }
 
     /** 输入栏实测高度（px→dp）。用于给消息列表留底部空间 —— 见 contentPadding。 */
@@ -722,7 +773,7 @@ fun ChatScreen(
 
     // v0.12.0：与会话列表同一套背景（用户设一次，两页都生效）。
     // 包在 Scaffold 外面：Scaffold 会自己铺底色，包里面等于被盖住。
-    AppBackground(path = backgroundPath, scrimOverride = scrimAlpha) {
+    AppBackground(path = backgroundPath, scrimOverride = scrimAlpha, blurOverride = blurLevel) {
     Scaffold(
         // 透明底：Scaffold 默认用 colorScheme.background 铺满整块，
         // 会把外层的 AppBackground 完全盖住（会话列表那边没 Scaffold，
@@ -1010,6 +1061,7 @@ fun ChatScreen(
                     onSwitchMode = onSwitchMode,
                     onLogout = onLogout,
                     onScrimChange = { scrimAlpha = it },
+                    onBlurChange = { blurLevel = it },
                 )
             }
 

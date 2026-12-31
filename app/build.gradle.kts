@@ -125,8 +125,12 @@ android {
         //     「跳到本题」按钮同口径下移。
         //   · 每个请求附带 X-App-Version / X-App-Code 头（服务端 access-log 记录 App 版本，
         //     修掉 UA slice(0,120) 把 DSHApp/<版本> 截掉 → 日志分不出装上哪个版本的问题）。
-        versionCode = 117
-        versionName = "0.27.4"
+        // v0.27.5（Patch）：壁纸模糊预处理（学习 dsh-liquid-glass 的 preblur 做法）——
+        //   解码时按等级预烘焙（0 关 / 1 轻 4px / 2 中 9px / 3 强 16px，与网页端同值），
+        //   长边上限 1920 并同比缩放模糊半径；渲染期只是 Image(bitmap)，无运行时模糊。
+        //   设置面板新增「壁纸模糊」分段选择（SegmentedSwitch）。
+        versionCode = 118
+        versionName = "0.27.5"
     }
 
     buildFeatures {

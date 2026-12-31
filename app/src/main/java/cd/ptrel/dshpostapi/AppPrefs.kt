@@ -362,6 +362,32 @@ object AppPrefs {
         }
     }
 
+    // ── 壁纸模糊等级（v0.27.5，学习 dsh-liquid-glass 的预烘焙做法）──────────
+    //
+    // 0 = 关闭（原图，默认）；1 = 轻（4px）；2 = 中（9px）；3 = 强（16px）。
+    // 取值与 dsh-liquid-glass 的 WALLPAPER_BLUR_RADII = [0,4,9,16] 一致 ——
+    // 同一张壁纸在网页端与 App 端选同一档，观感相同。
+    const val KEY_WALLPAPER_BLUR = "wallpaper_blur"
+
+    /** 读壁纸模糊等级（0..3）；未设置或读失败返回 0（关闭，fail-safe）。 */
+    fun getWallpaperBlur(context: Context): Int {
+        return try {
+            open(context)?.getInt(KEY_WALLPAPER_BLUR, 0)?.coerceIn(0, 3) ?: 0
+        } catch (e: Exception) {
+            Log.w(TAG, "read " + KEY_WALLPAPER_BLUR + " failed (" + e.javaClass.simpleName + ")")
+            0
+        }
+    }
+
+    fun setWallpaperBlur(context: Context, level: Int): Boolean {
+        return try {
+            open(context)?.edit()?.putInt(KEY_WALLPAPER_BLUR, level.coerceIn(0, 3))?.commit() ?: false
+        } catch (e: Exception) {
+            Log.w(TAG, "write " + KEY_WALLPAPER_BLUR + " failed (" + e.javaClass.simpleName + ")")
+            false
+        }
+    }
+
     fun getLastSessionId(context: Context): String? {
         return try {
             val prefs = open(context) ?: return null

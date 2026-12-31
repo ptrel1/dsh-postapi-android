@@ -146,7 +146,7 @@ object AcrylicBackdrop {
      *
      * 三次 box blur 是高斯的标准近似（中心极限定理），与单次大半径相比边缘更柔和。
      */
-    private fun boxBlur(src: Bitmap, radius: Int): Bitmap {
+    internal fun boxBlur(src: Bitmap, radius: Int): Bitmap {
         if (radius < 1) return src
         val w = src.width
         val h = src.height
