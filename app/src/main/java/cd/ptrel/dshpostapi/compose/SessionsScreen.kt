@@ -1,7 +1,9 @@
 package cd.ptrel.dshpostapi.compose
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.CircleShape
@@ -92,8 +94,29 @@ private const val DEFAULT_VISIBLE_SESSIONS = 5
 /** 点「显示更多」一次多放出多少个（不是「全部」，逐段放开更可控）。 */
 private const val SHOW_MORE_STEP = 20
 
-/** 时间列的格式。全局复用一个：SimpleDateFormat 不是线程安全的，但只在这里、只在主线程用。 */
-private val SessionTimeFormat = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+/**
+ * 会话时间显示（v0.27.1，对齐 dsh-web 侧栏）。
+ *
+ * 官方侧栏是**相对时间**（「3分钟」「1小时」「25天」），不是绝对日期：
+ *   用户扫列表时想知道的是「这个会话多久前动过」，不是「几月几号几点」。
+ * 绝对时间（MM-dd HH:mm）要心算，而且对「今天刚说的」反而更模糊。
+ *
+ * 粒度阶梯（与 dsh-web 一致）：<1分钟 → 「刚刚」；<1小时 → 「N分钟」；
+ * <1天 → 「N小时」；其余 → 「N天」（以后不再细分周/月，天数一眼能看懂）。
+ *
+ * 纯函数：便于在下面直接用于渲染，没有副作用，也不依赖系统时区的跨天判断
+ * （用时间戳差，不是日历差 —— 日历差在跨时区/跨年时更容易出 bug）。
+ */
+private fun relativeTimeLabel(updatedAt: Long, now: Long = System.currentTimeMillis()): String {
+    if (updatedAt <= 0L) return ""
+    val diff = now - updatedAt
+    return when {
+        diff < 60_000L -> "刚刚"
+        diff < 3_600_000L -> (diff / 60_000L).toString() + "分钟"
+        diff < 86_400_000L -> (diff / 3_600_000L).toString() + "小时"
+        else -> (diff / 86_400_000L).toString() + "天"
+    }
+}
 
 @Composable
 fun SessionsScreen(
@@ -115,6 +138,32 @@ fun SessionsScreen(
 ) {
     val colors = LocalChatColors.current
     var menuOpen by remember { mutableStateOf(false) }
+
+    // ── v0.27.1：搜索（纯客户端过滤）─────────────────────────
+    //
+    // 顶栏右侧「搜索」点下去把品牌行换成搜索框，输入即过滤会话标题。
+    // 纯本地过滤、不调任何新端点：/sessions 已回传全量列表（419 条），
+    // 在内存里筛一遍是纳秒级；不引入新接口就不需要服务端配合。
+    val searchCtx = androidx.compose.ui.platform.LocalContext.current
+    var searching by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+
+    // ── v0.27.1：本地置顶 ──────────────────────────────────
+    //
+    // DSH 服务端没有「置顶会话」概念（/sessions 只返回 sessionId/title/updatedAt/cwd/running，
+    // 0.3.0 源码里也搜不到 pin 端点）。所以这里做的是**纯本机**置顶：
+    //   · 只影响本机列表的排序与图钉；网页端/其它设备看不到；
+    //   · 存在 AppPrefs 的 stringSet 里，不用改任何服务端契约。
+    // 触发方式：长按会话行 → AppMenu（桌面网页是 hover 出来的操作菜单，
+    // 触屏没有 hover，长按是等价的「次入口」）。
+    var pinned by remember {
+        mutableStateOf(cd.ptrel.dshpostapi.AppPrefs.getPinnedSessions(searchCtx))
+    }
+    val togglePin: (String) -> Unit = { id ->
+        val next = if (pinned.contains(id)) pinned - id else pinned + id
+        pinned = next
+        cd.ptrel.dshpostapi.AppPrefs.setPinnedSessions(searchCtx, next)
+    }
 
     // v0.12.0：整页包一层 AppBackground ——
     // 用户设了背景图就贴图 + 遮罩，没设就退回主题纯色。
@@ -169,6 +218,14 @@ fun SessionsScreen(
                     )
                 }
                 Spacer(Modifier.weight(1f))
+                // v0.27.1：搜索入口（对齐 dsh-web 侧栏「工作区」小节右侧的放大镜）。
+                // 点开把品牌行换成搜索框（见下方 if (searching) 分支）。
+                IconCircleButton(
+                    icon = AppIcons.Search,
+                    contentDescription = "搜索会话",
+                    onClick = { searching = !searching; if (!searching) query = "" },
+                )
+                Spacer(Modifier.width(8.dp))
                 // 「更多」：切换使用方式 / 检查更新 / 背景图 / 退出登录。
                 // 与完整模式右上 ⋮ 对齐 —— 这三件事两种模式下都该可达。
                 Box {
@@ -205,6 +262,39 @@ fun SessionsScreen(
                 }
             }
             Spacer(Modifier.height(12.dp))
+            // v0.27.1：搜索框（点搜索图标后出现）。
+            //
+            // 用 BasicTextField 而不是 OutlinedTextField：顶栏已经是胶囊语言，
+            // 再放一个 Material 描边框是两套视觉。这里复用「胶囊底 + 无框」，
+            // 与「新会话」胶囊同形同色，保持一致性。
+            if (searching) {
+                androidx.compose.foundation.text.BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(PillShape)
+                        .background(colors.outline)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    decorationBox = { inner ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (query.isEmpty()) {
+                                Text(
+                                    text = "搜索会话…",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = colors.placeholder,
+                                )
+                            }
+                            inner()
+                        }
+                    },
+                )
+                Spacer(Modifier.height(8.dp))
+            }
             // 宽胶囊「新会话」：通栏、比正文略亮的半透明底 + 居中图标文字。
             // 为什么不用主色实底：主色实底是「唯一高饱和色」，会把低频动作顶成视觉主角
             // （v0.16.3 的教训）。这里沿用截图的中性浅灰胶囊，靠形状与位置表达主入口。
@@ -289,7 +379,26 @@ fun SessionsScreen(
                 // 分组在外面算：LazyColumn 的 content lambda 不是 @Composable
                 // 作用域（它是 LazyListScope），remember 放进去会报
                 // 「@Composable invocations can only happen from a @Composable function」。
-                val groups = remember(state.sessions) { state.sessions.groupByWorkspace() }
+                // v0.27.1：搜索时**只过滤标题**（含 sessionId 前缀，方便按 id 找）。
+                // 过滤后仍按原分组展示；某组被滤空就不画（空组是噪声）。
+                // 没在搜索时保持原样 —— 不在列表层掺入无关条件。
+                // v0.27.1：置顶会话在组内排最前（其次按 updatedAt 倒序）。
+                // 置顶只看本机 AppPrefs（见 pinned 的说明），不改服务端数据。
+                val groups = remember(state.sessions, query, pinned) {
+                    state.sessions
+                        .let { all ->
+                            if (query.isBlank()) all
+                            else all.filter { row ->
+                                row.title.contains(query, ignoreCase = true) ||
+                                    row.sessionId.contains(query, ignoreCase = true)
+                            }
+                        }
+                        .groupByWorkspace()
+                        .map { g ->
+                            g.copy(sessions = g.sessions.sortedByDescending { it.sessionId in pinned })
+                        }
+                        .filter { it.sessions.isNotEmpty() }
+                }
                 // 折叠状态集中管在一个 map 里，而不是每组一个 remember ——
                 // LazyListScope 内不是 @Composable 作用域，remember 放进去编译不过
                 // （这一处踩了两次，记下来）。
@@ -370,7 +479,12 @@ fun SessionsScreen(
                             val visible = group.sessions.take(shownCount)
                             val hidden = group.sessions.size - visible.size
                             items(items = visible, key = { it.sessionId }) { row ->
-                                SessionRow(row = row, onClick = { onOpenSession(row) })
+                                SessionRow(
+                                    row = row,
+                                    pinned = row.sessionId in pinned,
+                                    onClick = { onOpenSession(row) },
+                                    onTogglePin = { togglePin(row.sessionId) },
+                                )
                             }
                             if (hidden > 0) {
                                 item(key = "more-" + group.path) {
@@ -526,81 +640,93 @@ private fun WorkspaceHeader(
 }
 
 /**
- * 一行会话。
+ * 一行会话（v0.27.1 改版，对齐 dsh-web 侧栏）。
  *
- * 用 SimpleChat 抽屉里那套「整行一块浅底、44~46dp 行高、标题单行省略」，
- * 但**不做**长按菜单 —— DSH 后端没有改名 / 删除 / 置顶接口。
+ * 版式与官方截图一致：**标题在左、相对时间在右、图钉在最右** ——
+ * 同一条水平线上扫过去：「这是什么」+「多久前」+「置顶了吗」。
+ *
+ * 与旧版（标题 + 下方绝对时间）的差别：
+ *   · 时间从「第二行小字」移到「右侧一列」—— 右对齐成一列，视线可沿列扫；
+ *   · 时间改成相对值（「3分钟」「23小时」「25天」，见 [relativeTimeLabel]）——
+ *     用户扫列表想知道的是「多久前」，不是「几月几号几点」；
+ *   · 置顶用图钉表达（仅本机，DSH 服务端没有置顶概念）。
+ *
+ * 置顶的触发入口：**长按整行**。桌面网页是 hover 出来的按钮，触屏没有 hover，
+ * 长按是等价入口；菜单只放一项（置顶/取消置顶），不做「改名/删除」——后端没有那些接口。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SessionRow(
     row: CompatApi.SessionRow,
+    pinned: Boolean,
     onClick: () -> Unit,
+    onTogglePin: () -> Unit,
 ) {
     val colors = LocalChatColors.current
-    val (pressPosition, pressListener) = rememberPressPosition()
+    var pinMenuOpen by remember { mutableStateOf(false) }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .then(pressListener)
             .clip(SoftShape)
-            .clickable(onClick = onClick)
+            // v0.27.1：长按开「置顶」菜单。用 combinedClickable 而不是自己写检测 ——
+            // 它同时给出 click 与 longClick。**不要**再叠一个 clickable：
+            // 两个点击修饰符会各消费一次事件，长按可能被前者吃掉。
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = { pinMenuOpen = true },
+            )
             .heightIn(min = 46.dp)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // v0.23.0：**删掉每条会话前的相同图标**。
-        //
-        // 它不携带任何信息（10 条会话 = 10 个一样的方框+箭头），
-        // 却占了横向 18dp + 间距 10dp ≈ 8% 的可用宽度，
-        // 还把标题的起始位置往右推 —— 用户扫标题时要多跳一次。
-        //
-        // 唯一有信息量的状态是「正在运行」，那用一个点表达就够（见下）。
-        
-        // v0.10.2：正在运行的会话加一个状态点。
-        //
-        // 服务端 /sessions 一直有 running 字段，客户端却没解析 —— 用户看不出
-        // 哪个会话在后台跑，只能挨个点进去确认。列表页最该一眼看出的就是这件事。
+        // v0.10.2：正在运行的会话加旋转圆环（与聊天页输入栏同一个组件）。
         if (row.running) {
-            // v0.25.1：实心点改成旋转圆环。
-            //
-            // 实心点的问题是「它是状态还是装饰」分不清 —— 一个 8dp 的蓝点
-            // 既可能是「正在运行」，也可能只是某种标记。
-            // 圆环的**运动本身**就是信号：静止的点需要解释，转动的圆环不需要。
-            //
-            // 与聊天页输入栏同一个组件（SpinRing），语义一致：
-            // 「有东西正在跑」。
             cd.ptrel.dshpostapi.ui.common.DshSpinner(
                 size = 12.dp,
                 color = MaterialTheme.colorScheme.primary,
             )
         }
-        Column(modifier = Modifier.weight(1f)) {
+        Text(
+            text = row.title.ifBlank { Res.get(R.string.compat_untitled) },
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        // 时间列：右对齐、固定在最右之前，像截图那样贴着图钉左边。
+        if (row.updatedAt > 0) {
             Text(
-                text = row.title.ifBlank { Res.get(R.string.compat_untitled) },
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+                text = relativeTimeLabel(row.updatedAt),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.placeholder.copy(alpha = 0.78f),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
-            if (row.updatedAt > 0) {
-                Spacer(Modifier.height(2.dp))
-                // v0.23.0：时间戳再退一档（placeholder 的 78% 不透明度）。
-                //
-                // 原来与标题同色只靠字号区分，在低对比壁纸上小字先糊掉。
-                // 拉开明度差之后，标题成为第一眼、时间成为第二眼 ——
-                // 这正是它们的优先级。
-                Text(
-                    text = SessionTimeFormat.format(Date(row.updatedAt)),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.placeholder.copy(alpha = 0.78f),
-                    maxLines = 1,
-                )
+        }
+        // 图钉：只在置顶时出现（不置顶时不占位，否则每行一个空心钉是噪声）。
+        if (pinned) {
+            Icon(
+                imageVector = AppIcons.Pin,
+                contentDescription = "已置顶",
+                tint = colors.placeholder,
+                modifier = Modifier.size(14.dp),
+            )
+        }
+        Box {
+            AppMenu(
+                expanded = pinMenuOpen,
+                onDismissRequest = { pinMenuOpen = false },
+            ) {
+                AppMenuItem(
+                    label = if (pinned) "取消置顶" else "置顶会话",
+                    icon = if (pinned) AppIcons.PinOff else AppIcons.Pin,
+                ) {
+                    pinMenuOpen = false
+                    onTogglePin()
+                }
             }
         }
     }
-    // pressPosition 目前不用（没有长按菜单），保留监听是为了将来接长按时不改动布局。
-    @Suppress("UNUSED_EXPRESSION")
-    pressPosition
 }

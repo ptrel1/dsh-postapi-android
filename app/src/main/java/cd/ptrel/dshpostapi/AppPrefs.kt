@@ -171,6 +171,42 @@ object AppPrefs {
     const val KEY_BACKGROUND_PATH = "background_path"
     const val KEY_LAST_SESSION_ID = "last_session_id"
 
+    /** 置顶会话 id 集合（v0.27.1）。
+     *
+     * ⚠️ 这是**纯本地**的显示偏好：DSH 服务端没有「置顶会话」的概念（/sessions
+     * 只返回 sessionId/title/updatedAt/cwd/running，0.3.0 源码里也搜不到 pin 端点）。
+     * 所以置顶只影响本机列表的排序与图钉，网页端/其它设备看不到。
+     * 存 StringSet —— SharedPreferences 原生支持字符串集合，增删都是整集合写回。
+     */
+    const val KEY_PINNED_SESSIONS = "pinned_sessions"
+
+    /** 读取置顶会话 id 集合；未设置或读失败返回空集。 */
+    fun getPinnedSessions(context: Context): Set<String> {
+        return try {
+            val prefs = open(context) ?: return emptySet()
+            // 取副本：SharedPreferences 返回的 Set 不可修改，且可能是内部引用。
+            prefs.getStringSet(KEY_PINNED_SESSIONS, null)?.toSet() ?: emptySet()
+        } catch (e: Exception) {
+            Log.w(TAG, "read " + KEY_PINNED_SESSIONS + " failed (" + e.javaClass.simpleName + ")")
+            emptySet()
+        }
+    }
+
+    /** 整集合写回置顶会话 id。空集合 = 清掉该键。 */
+    fun setPinnedSessions(context: Context, ids: Set<String>): Boolean {
+        return try {
+            val prefs = open(context) ?: return false
+            val editor = prefs.edit()
+            if (ids.isEmpty()) editor.remove(KEY_PINNED_SESSIONS)
+            else editor.putStringSet(KEY_PINNED_SESSIONS, ids.toSet())
+            editor.apply()
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "write " + KEY_PINNED_SESSIONS + " failed (" + e.javaClass.simpleName + ")")
+            false
+        }
+    }
+
     /** 读取上次活跃会话 id；从未记过或读取失败返回 null。 */
     /**
      * 用户自定义背景图（v0.12.0）。
