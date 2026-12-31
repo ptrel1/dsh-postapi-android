@@ -129,7 +129,11 @@ object UpdateClient {
             .header("Accept", "application/json")
             .build()
 
-        checkClient.newCall(request).enqueue(object : Callback {
+        // v0.27.8：主端点 TLS 被 RST 时自动换备用端点
+        checkClient.newBuilder()
+            .addInterceptor(EndpointFallback.interceptorFor(hostBaseUrl))
+            .build()
+            .newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 val mapped: UpdateError = if (e is java.net.SocketTimeoutException) {
                     UpdateError.Timeout
@@ -200,7 +204,11 @@ object UpdateClient {
             .header("Accept", "application/vnd.android.package-archive")
             .build()
 
-        val call = downloadClient.newCall(request)
+        // v0.27.8：下载也走备用端点回退
+        val call = downloadClient.newBuilder()
+            .addInterceptor(EndpointFallback.interceptorForUrl(apkUrl))
+            .build()
+            .newCall(request)
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 val mapped: UpdateError = when {

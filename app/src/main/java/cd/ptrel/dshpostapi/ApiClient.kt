@@ -137,6 +137,22 @@ object ApiClient {
         password: String,
         onDone: (LoginResult?, LoginError?) -> Unit,
     ) {
+        // v0.27.8：主端点连不上（TLS 被路径设备 RST）时依次试备用端点。
+        // 登录请求体里带 scheme/host（服务端据此拼 launchUrl），所以每个候选端点
+        // 都要用自己的 HostSpec 重新拼报文 —— 不能只改 URL。
+        val fallbacks = EndpointFallback.alternatesFor(host.baseUrl)
+            .mapNotNull { parseHost(it) }
+            .filter { it.baseUrl != host.baseUrl }
+        attemptLogin(host, fallbacks, username, password, onDone)
+    }
+
+    private fun attemptLogin(
+        host: HostSpec,
+        fallbacks: List<HostSpec>,
+        username: String,
+        password: String,
+        onDone: (LoginResult?, LoginError?) -> Unit,
+    ) {
         val payload: String = try {
             JSONObject()
                 .put("username", username)
@@ -169,6 +185,15 @@ object ApiClient {
 
         client.newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
+                if (fallbacks.isNotEmpty()) {
+                    val next = fallbacks.first()
+                    cd.ptrel.dshpostapi.compose.DiagLog.add(
+                        "net",
+                        "login fallback -> " + next.baseUrl + " (" + e.javaClass.simpleName + ")",
+                    )
+                    attemptLogin(next, fallbacks.drop(1), username, password, onDone)
+                    return
+                }
                 val mapped: LoginError = if (e is java.net.SocketTimeoutException) {
                     LoginError.Timeout
                 } else {

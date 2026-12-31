@@ -137,8 +137,12 @@ android {
         //   · OkHttp EventListener：DNS 结果 / connect 成功失败（写入 DiagLog）
         //   · watch 失败后直连探针（另开新 TCP 连接 3s）→ 区分连不上 vs 被 RST
         //   · 网络切换（NETWORK_UP/LOST）记入 DiagLog；watch 日志带 net=
-        versionCode = 120
-        versionName = "0.27.7"
+        // v0.27.8（Patch）：备用端点自动回退（EndpointFallback）——
+        //   主端点 TLS 被路径设备 RST 时（2026-12-31 中转机抓包证实 TTL 56 伪造 RST），
+        //   自动改走同后端备用端点 https://dsh.ptrel.cc.cd:8443 重试并记住（进程内）；
+        //   覆盖 CompatApi / 流式客户端 / UpdateClient / ApiClient 登录。
+        versionCode = 121
+        versionName = "0.27.8"
     }
 
     buildFeatures {

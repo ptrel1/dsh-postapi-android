@@ -149,7 +149,12 @@ class CompatApi(
         }
     }
 
+    /** 服务基址（v0.27.8：上层构造流式客户端时用来装配「备用端点回退」）。 */
+    val baseUrl: String get() = hostBaseUrl
+
     private val client: OkHttpClient = OkHttpClient.Builder()
+        // v0.27.8：主端点连不上（TLS 被 RST）时自动换备用端点重试
+        .addInterceptor(EndpointFallback.interceptorFor(hostBaseUrl))
         // v0.27.4：每个请求带 X-App-Version / X-App-Code（服务端 access-log 记录）
         .addInterceptor(AppVersionHeader.interceptor)
         // v0.27.7：连接阶段诊断（DNS/connect 成功失败写 DiagLog）

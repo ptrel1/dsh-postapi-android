@@ -243,8 +243,10 @@ class ComposeChatActivity : ComponentActivity() {
      *   不依赖 client 层再补任何东西。DshStreamClient 自己会 newBuilder 出
      *   带 readTimeout(0) 的副本，所以这里不必预先调超时。
      */
-    private fun okHttpOf(@Suppress("UNUSED_PARAMETER") api: CompatApi): okhttp3.OkHttpClient =
+    private fun okHttpOf(api: CompatApi): okhttp3.OkHttpClient =
         okhttp3.OkHttpClient.Builder()
+            // v0.27.8：主端点连不上（TLS 被 RST）时自动换备用端点重试
+            .addInterceptor(cd.ptrel.dshpostapi.EndpointFallback.interceptorFor(api.baseUrl))
             // v0.27.4：流式请求同样带 X-App-Version / X-App-Code
             .addInterceptor(cd.ptrel.dshpostapi.AppVersionHeader.interceptor)
             // v0.27.7：连接阶段诊断（流式/watch 用这条客户端）
