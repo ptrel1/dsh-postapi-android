@@ -457,7 +457,11 @@ class CompatApi(
                         id = id,
                         name = m.optString("name", id),
                         description = m.optString("description", "").takeIf { it.isNotEmpty() },
-                        badge = m.optString("badge", "").takeIf { it.isNotEmpty() },
+                        // 宿主的 badge 是对象 {text, tone}（如 {"text":"1214","tone":"info"}）；
+                        // 兼容纯字符串写法。只取 text 给 UI 用（tone 的配色先不做）。
+                        badge = (m.optJSONObject("badge")?.optString("text", "") ?: "")
+                            .ifEmpty { m.optString("badge", "") }
+                            .takeIf { it.isNotEmpty() },
                         reasoning = reasoning,
                     ),
                 )
