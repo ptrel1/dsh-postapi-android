@@ -141,8 +141,13 @@ android {
         //   主端点 TLS 被路径设备 RST 时（2026-12-31 中转机抓包证实 TTL 56 伪造 RST），
         //   自动改走同后端备用端点 https://dsh.ptrel.cc.cd:8443 重试并记住（进程内）；
         //   覆盖 CompatApi / 流式客户端 / UpdateClient / ApiClient 登录。
-        versionCode = 121
-        versionName = "0.27.8"
+        // v0.27.9（Minor）：新增「选择模型」（对齐网页端 /model 与 composer 模型位）——
+        //   · 输入栏上方新增模型按钮：显示当前模型 · 推理等级，点开选择弹层
+        //   · 弹层两页：模型列表（按 provider 分组）/ 推理等级（含 Default；deepseek 两 provider 隐藏 off）
+        //   · 走后端新端点 GET /models（modelController.catalog）+ POST /chat/model（sessionController.selectModel）
+        //   · 顺带补齐 v0.27.4 遗漏：MessageList contentPadding 的 busy 40dp（当时只加到了「跳到本题」那行）
+        versionCode = 122
+        versionName = "0.27.9"
     }
 
     buildFeatures {

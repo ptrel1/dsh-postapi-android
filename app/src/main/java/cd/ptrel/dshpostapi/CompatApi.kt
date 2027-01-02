@@ -292,6 +292,59 @@ class CompatApi(
         data class ExecResult(val ok: Boolean, val text: String)
     }
 
+    // ==========================================================================
+    // 模型目录与选择模型（v0.27.9）—— 对齐网页端 /model 与 composer 模型位
+    // ==========================================================================
+
+    /** 一个 provider 下可选的一个模型。 */
+    data class ModelEntry(
+        val id: String,
+        val name: String,
+        val description: String?,
+        val badge: String?,
+        val reasoning: ModelReasoning?,
+    )
+
+    /** 模型的推理强度元数据（没有这个字段 = 该模型不支持选推理强度）。 */
+    data class ModelReasoning(
+        val efforts: List<ModelEffort>,
+        val defaultEffort: String?,
+    )
+
+    data class ModelEffort(val id: String, val name: String, val description: String?)
+
+    /** 按 provider 分组（组顺序即服务端顺序）。 */
+    data class ModelGroup(val id: String, val name: String, val models: List<ModelEntry>)
+
+    /** 一次完整的模型选择：provider + model + 可选推理强度。 */
+    data class ModelSelection(
+        val provider: String,
+        val model: String,
+        val reasoningEffort: String? = null,
+    )
+
+    /** GET /models 的结果。 */
+    data class ModelCatalog(
+        /** 部署默认选择（没选过模型时用它）。 */
+        val default: ModelSelection?,
+        val groups: List<ModelGroup>,
+        /** 加载失败的 provider（"name: message"）。 */
+        val failures: List<String>,
+        /** 会话当前选择 = pending（刚选未生效）?: lastUsed；没有则 null。 */
+        val sessionSelection: ModelSelection?,
+    ) {
+        /** 最终展示/发送用的选择：会话选择优先，其次部署默认。 */
+        val effectiveSelection: ModelSelection?
+            get() = sessionSelection ?: default
+
+        /** 在目录里查某个选择对应的模型条目（查不到 = 已不可路由）。 */
+        fun entryOf(sel: ModelSelection?): ModelEntry? {
+            if (sel == null) return null
+            val g = groups.firstOrNull { it.id == sel.provider } ?: return null
+            return g.models.firstOrNull { it.id == sel.model }
+        }
+    }
+
     /** 统一的结果类型：成功带值、失败带可展示的原因。 */
     sealed class Result<out T> {
         data class Ok<T>(val value: T) : Result<T>()
@@ -332,6 +385,153 @@ class CompatApi(
                 )
             }
             out
+        }
+    }
+
+    // ==========================================================================
+    // 模型目录 / 选择模型（v0.27.9）
+    // ==========================================================================
+
+    /**
+     * GET /models?sessionId= —— 可路由模型目录 + 会话当前选择（v0.27.9）。
+     *
+     * 与网页端 /model 弹窗、composer 模型位同一份数据（modelController.catalog()）。
+     * 会话当前选择只有「内存里活着的会话」才有（服务端从 modelSelection 投影读）；
+     * 拿不到就退回 [ModelCatalog.default]。
+     */
+    fun models(sessionId: String): Result<ModelCatalog> {
+        val url = hostBaseUrl.trimEnd('/') + API_PREFIX + "/models?sessionId=" +
+            java.net.URLEncoder.encode(sessionId, "UTF-8")
+        val req = Request.Builder()
+            .url(url)
+            .header("Cookie", cookieHeader())
+            .header("User-Agent", MOBILE_UA)
+            .get()
+            .build()
+        return exec(req) { body -> parseModelCatalog(body) }
+    }
+
+    private fun parseSelection(o: org.json.JSONObject?): ModelSelection? {
+        if (o == null) return null
+        val provider = o.optString("provider", "")
+        val model = o.optString("model", "")
+        if (provider.isEmpty() || model.isEmpty()) return null
+        val effort = o.optString("reasoningEffort", "")
+        return ModelSelection(provider, model, if (effort.isEmpty()) null else effort)
+    }
+
+    private fun parseModelCatalog(body: org.json.JSONObject): ModelCatalog {
+        val groupsArr = body.optJSONArray("groups") ?: org.json.JSONArray()
+        val groups = ArrayList<ModelGroup>(groupsArr.length())
+        for (i in 0 until groupsArr.length()) {
+            val g = groupsArr.optJSONObject(i) ?: continue
+            val msArr = g.optJSONArray("models") ?: org.json.JSONArray()
+            val models = ArrayList<ModelEntry>(msArr.length())
+            for (j in 0 until msArr.length()) {
+                val m = msArr.optJSONObject(j) ?: continue
+                val id = m.optString("id", "")
+                if (id.isEmpty()) continue
+                val reasoningObj = m.optJSONObject("reasoning")
+                val reasoning = reasoningObj?.let { r ->
+                    val effArr = r.optJSONArray("efforts") ?: org.json.JSONArray()
+                    val efforts = ArrayList<ModelEffort>(effArr.length())
+                    for (k in 0 until effArr.length()) {
+                        val e = effArr.optJSONObject(k) ?: continue
+                        val eid = e.optString("id", "")
+                        if (eid.isEmpty()) continue
+                        efforts.add(
+                            ModelEffort(
+                                id = eid,
+                                name = e.optString("name", eid),
+                                description = e.optString("description", "").takeIf { it.isNotEmpty() },
+                            ),
+                        )
+                    }
+                    ModelReasoning(
+                        efforts = efforts,
+                        defaultEffort = r.optString("defaultEffort", "").takeIf { it.isNotEmpty() },
+                    )
+                }
+                models.add(
+                    ModelEntry(
+                        id = id,
+                        name = m.optString("name", id),
+                        description = m.optString("description", "").takeIf { it.isNotEmpty() },
+                        badge = m.optString("badge", "").takeIf { it.isNotEmpty() },
+                        reasoning = reasoning,
+                    ),
+                )
+            }
+            groups.add(
+                ModelGroup(
+                    id = g.optString("id", ""),
+                    name = g.optString("name", g.optString("id", "")),
+                    models = models,
+                ),
+            )
+        }
+        val failsArr = body.optJSONArray("failures") ?: org.json.JSONArray()
+        val failures = ArrayList<String>(failsArr.length())
+        for (i in 0 until failsArr.length()) {
+            val f = failsArr.optJSONObject(i) ?: continue
+            failures.add(f.optString("name", f.optString("id", "?")) + "：" + f.optString("message", ""))
+        }
+        val selObj = body.optJSONObject("selection")
+        val pending = parseSelection(selObj?.optJSONObject("pending"))
+        val lastUsed = parseSelection(selObj?.optJSONObject("lastUsed"))
+        return ModelCatalog(
+            default = parseSelection(body.optJSONObject("default")),
+            groups = groups,
+            failures = failures,
+            sessionSelection = pending ?: lastUsed,
+        )
+    }
+
+    /**
+     * POST /chat/model —— 切换本会话的模型（+ 可选推理强度）。
+     *
+     * 服务端走宿主 sessionController.selectModel(...)（网页端同一个入口）：
+     * 校验可路由 → agent.model.select → 同时存为默认。**下一次请求生效**。
+     *
+     * @return 成功给了服务端归一化后的选择；失败 reason 尽量带上服务端 detail。
+     */
+    fun selectModel(
+        sessionId: String,
+        provider: String,
+        model: String,
+        reasoningEffort: String? = null,
+    ): Result<ModelSelection> {
+        val payload = org.json.JSONObject()
+            .put("sessionId", sessionId)
+            .put("provider", provider)
+            .put("model", model)
+            .apply { if (!reasoningEffort.isNullOrEmpty()) put("reasoningEffort", reasoningEffort) }
+        val req = Request.Builder()
+            .url(hostBaseUrl.trimEnd('/') + API_PREFIX + "/chat/model")
+            .header("Cookie", cookieHeader())
+            .header("User-Agent", MOBILE_UA)
+            .post(okhttp3.RequestBody.create(JSON_MEDIA, payload.toString()))
+            .build()
+        return try {
+            client.newCall(req).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    val fromServer = try {
+                        val o = org.json.JSONObject(text)
+                        o.optString("detail", "").takeIf { it.isNotBlank() }
+                            ?: o.optString("error", "").takeIf { it.isNotBlank() }
+                    } catch (_: Exception) { null }
+                    return Result.Err(fromServer ?: httpReason(resp.code), resp.code)
+                }
+                val o = org.json.JSONObject(text)
+                val sel = parseSelection(o.optJSONObject("selected"))
+                if (sel == null) Result.Err("服务端没有返回选中的模型")
+                else Result.Ok(sel)
+            }
+        } catch (e: java.io.IOException) {
+            Result.Err("网络错误：" + (e.message ?: e.javaClass.simpleName))
+        } catch (e: org.json.JSONException) {
+            Result.Err("服务端返回格式无法解析")
         }
     }
 

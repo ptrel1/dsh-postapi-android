@@ -130,6 +130,14 @@ class ChatScreenViewModel(
         val diagTextFrames: Int = 0,
         val diagDroppedFrames: Int = 0,
         val diagWatchConnected: Boolean = false,
+
+        /**
+         * 模型目录（v0.27.9）：GET /models 的结果。
+         * null = 还没拉到。UI 的模型按钮用它显示当前模型 + 弹选择列表。
+         */
+        val modelCatalog: CompatApi.ModelCatalog? = null,
+        /** 模型目录加载/切换失败的一句话（显示在模型按钮旁）。 */
+        val modelError: String? = null,
     )
 
     private val _state = MutableStateFlow(UiState())
@@ -153,6 +161,9 @@ class ChatScreenViewModel(
      * 又不至于在永久故障时无限重试。
      */
     private val MAX_WATCH_RETRY = 8
+
+    /** 模型目录是否正在加载（防重复并发拉取，v0.27.9）。 */
+    private var modelsLoading = false
 
     private var externalTurnSeq = 0
     private var currentExternalId: String = "external-0"
@@ -722,6 +733,8 @@ class ChatScreenViewModel(
         // 顺序也有讲究：先连上再拉历史，能保证「拉历史期间的增量」不会漏
         // （snapshot 帧会再触发一次 reload 补齐）。
         startWatching()
+        // v0.27.9：同时拉模型目录（失败不阻塞聊天，只记 modelError）
+        loadModels()
         // ⚠️ 必须 withContext(IO)：CompatApi.history() 内部是 OkHttp 的同步 execute()。
         //    viewModelScope 默认跑 Dispatchers.Main，直接调会抛 NetworkOnMainThreadException
         //    （20261116 实测崩溃点就在这里，栈顶是 CompatApi.exec）。
@@ -786,6 +799,64 @@ class ChatScreenViewModel(
             }
             // v0.15.7：观察流已在函数开头启动（见那里的注释）。
             // 这里不再调用 —— 重复调用会 cancel 掉刚建立的连接。
+        }
+    }
+
+    /**
+     * 拉模型目录（v0.27.9）。openSession 与「打开模型选择器」时调用。
+     *
+     * 失败不阻塞聊天：只把原因写进 [UiState.modelError]，用户重开弹层会再拉一次。
+     */
+    fun loadModels() {
+        val sid = _state.value.sessionId ?: return
+        if (modelsLoading) return
+        modelsLoading = true
+        viewModelScope.launch {
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                api.models(sid)
+            }
+            modelsLoading = false
+            when (result) {
+                is CompatApi.Result.Ok -> _state.update {
+                    it.copy(modelCatalog = result.value, modelError = null)
+                }
+                is CompatApi.Result.Err -> _state.update {
+                    it.copy(modelError = result.reason)
+                }
+            }
+        }
+    }
+
+    /**
+     * 切换本会话的模型（v0.27.9）。成功把选择写进 modelCatalog.sessionSelection；
+     * 失败通过 onDone 给原因（null = 成功）。
+     */
+    fun selectModel(
+        provider: String,
+        model: String,
+        reasoningEffort: String?,
+        onDone: (String?) -> Unit = {},
+    ) {
+        val sid = _state.value.sessionId ?: return
+        viewModelScope.launch {
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                api.selectModel(sid, provider, model, reasoningEffort)
+            }
+            when (result) {
+                is CompatApi.Result.Ok -> {
+                    _state.update { st ->
+                        st.copy(
+                            modelCatalog = st.modelCatalog?.copy(sessionSelection = result.value),
+                            modelError = null,
+                        )
+                    }
+                    onDone(null)
+                }
+                is CompatApi.Result.Err -> {
+                    _state.update { it.copy(modelError = result.reason) }
+                    onDone(result.reason)
+                }
+            }
         }
     }
 

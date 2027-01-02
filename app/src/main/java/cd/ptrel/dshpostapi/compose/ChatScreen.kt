@@ -683,6 +683,12 @@ fun ChatScreen(
      */
     var showSettings by remember { mutableStateOf(false) }
 
+    /** 模型选择弹层是否打开（v0.27.9）。 */
+    var modelPickerOpen by remember { mutableStateOf(false) }
+
+    /** 模型按钮（输入栏上方那行）的实测高度 —— 消息列表 bottom padding 要算上它（v0.27.9）。 */
+    var modelChipHeight by remember { mutableStateOf(0.dp) }
+
     /** 诊断浮层开关（v0.19.1）。从设置读，改动后需重进页面生效。 */
     val diagnosticsEnabled = remember { cd.ptrel.dshpostapi.AppPrefs.isDiagnosticsEnabled(context) }
 
@@ -920,7 +926,10 @@ fun ChatScreen(
                     //
                     // 改成读取输入栏的实测高度；还没量出来时给个保守下限，
                     // 避免首帧内容被压在输入栏底下。
-                    bottom = if (inputBarHeight > 0.dp) inputBarHeight + 12.dp else 140.dp,
+                    // v0.27.9：底部还要算上「模型按钮行」与「深度求索中」行。
+                    // （v0.27.4 曾把 busy 40dp 加进这里 —— 实际只加到了「跳到本题」那行，这次补齐。）
+                    bottom = (if (inputBarHeight > 0.dp) inputBarHeight else 140.dp) + 12.dp +
+                        (if (state.busy) 40.dp else 0.dp) + modelChipHeight,
                 ),
                 // 其余回调全部用默认值：本项目暂不支持重新生成/编辑/分叉/朗读。
                 // 依赖默认值而不是传空 lambda —— 语义上「这个功能不存在」，
@@ -951,6 +960,19 @@ fun ChatScreen(
                     .align(androidx.compose.ui.Alignment.BottomCenter)
                     .fillMaxWidth(),
             ) {
+                // v0.27.9：模型选择入口（对齐网页端 composer 的模型位）。
+                // 显示当前模型（+ 推理等级），点击打开选择弹层。
+                ModelChip(
+                    catalog = state.modelCatalog,
+                    error = state.modelError,
+                    onClick = {
+                        viewModel.loadModels()   // 每次打开都刷新目录（网页端同样每次重拉）
+                        modelPickerOpen = true
+                    },
+                    onHeight = { h ->
+                        if (kotlin.math.abs((h - modelChipHeight).value) > 1f) modelChipHeight = h
+                    },
+                )
                 if (state.busy) {
                     Row(
                         modifier = Modifier
@@ -1065,6 +1087,24 @@ fun ChatScreen(
                 )
             }
 
+            // ── v0.27.9：模型选择弹层 ────────────────────────────────
+            if (modelPickerOpen) {
+                ModelPickerDialog(
+                    catalog = state.modelCatalog,
+                    current = state.modelCatalog?.effectiveSelection,
+                    onDismiss = { modelPickerOpen = false },
+                    onPick = { provider, modelEntry, effort ->
+                        viewModel.selectModel(provider, modelEntry.id, effort) { err ->
+                            if (err == null) {
+                                modelPickerOpen = false
+                            } else {
+                                android.widget.Toast.makeText(context, err, android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
+                )
+            }
+
             // ── v0.19.1：诊断浮层 ────────────────────────────────
             //
             // 只在设置里开启时显示。内容刻意只有四行 ——
@@ -1118,7 +1158,7 @@ fun ChatScreen(
                         .padding(
                             end = 16.dp,
                             bottom = (if (inputBarHeight > 0.dp) inputBarHeight else 140.dp) + 12.dp +
-                                (if (state.busy) 40.dp else 0.dp),
+                                (if (state.busy) 40.dp else 0.dp) + modelChipHeight,
                         ),
                     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
                 ) {
@@ -1614,5 +1654,242 @@ private fun JumpChip(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
+    }
+}
+
+
+// ─── v0.27.9：模型选择（对齐网页端 composer 的模型位 / /model 弹窗）──────────
+
+/** 当前模型对应推理等级的显示名（模型没有 reasoning 元数据时返回 null → 不显示后缀）。 */
+private fun currentEffortLabel(entry: CompatApi.ModelEntry?, sel: CompatApi.ModelSelection?): String? {
+    val reasoning = entry?.reasoning ?: return null
+    val eff = sel?.reasoningEffort ?: reasoning.defaultEffort
+    if (eff == null) return "Default"
+    return reasoning.efforts.firstOrNull { it.id == eff }?.name ?: eff
+}
+
+/**
+ * 输入栏上方的模型按钮（v0.27.9）。
+ *
+ * 显示：`模型名 · 推理等级`（没有推理元数据时只有模型名）；
+ * 目录没加载到时显示「正在加载模型…」/「选择模型」。
+ * 高度通过 [onHeight] 回传 —— 消息列表 bottom padding 要把它算进去（否则最后一条被它压住）。
+ */
+@Composable
+private fun ModelChip(
+    catalog: CompatApi.ModelCatalog?,
+    error: String?,
+    onClick: () -> Unit,
+    onHeight: (androidx.compose.ui.unit.Dp) -> Unit,
+) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val cur = catalog?.effectiveSelection
+    val entry = catalog?.entryOf(cur)
+    val effortLabel = currentEffortLabel(entry, cur)
+    val name = when {
+        cur == null -> if (catalog == null) "正在加载模型…" else "选择模型"
+        entry == null -> cur.model
+        else -> entry.name
+    }
+    val label = if (effortLabel.isNullOrEmpty()) name else name + " · " + effortLabel
+    androidx.compose.foundation.layout.Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp)
+            .onGloballyPositioned { coords ->
+                onHeight(with(density) { coords.size.height.toDp() })
+            },
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label + " ▾",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+        if (!error.isNullOrEmpty()) {
+            Spacer(Modifier.size(8.dp))
+            Text(
+                text = error,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+    }
+}
+
+/**
+ * 模型选择弹层（v0.27.9）。
+ *
+ * 两页：① 模型列表（按 provider 分组；点模型 → 提交，带该模型的 defaultEffort）
+ *       ② 推理等级（当前模型的 efforts；含「Default」项当模型没有 defaultEffort 时）。
+ *
+ * 与网页端一致的取舍：
+ *   · deepseek-account / deepseek-api 两个 provider 不列 `off`（除非它是该模型的 defaultEffort）
+ *   · 点「当前已选中的模型」= 关闭（不重复提交）
+ */
+@Composable
+private fun ModelPickerDialog(
+    catalog: CompatApi.ModelCatalog?,
+    current: CompatApi.ModelSelection?,
+    onDismiss: () -> Unit,
+    onPick: (provider: String, model: CompatApi.ModelEntry, effort: String?) -> Unit,
+) {
+    var effortPage by remember { mutableStateOf(false) }
+    val colors = LocalChatColors.current
+
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        },
+        title = {
+            Text(
+                text = if (effortPage) "推理等级" else "选择模型",
+                style = MaterialTheme.typography.titleMedium,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+            ) {
+                if (effortPage) {
+                    val curEntry = catalog?.entryOf(current)
+                    val reasoning = curEntry?.reasoning
+                    val efforts = reasoning?.efforts.orEmpty()
+                    val defaultEffort = reasoning?.defaultEffort
+                    if (curEntry == null || reasoning == null || efforts.isEmpty()) {
+                        Text(
+                            text = "当前模型没有可选的推理等级",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.placeholder,
+                        )
+                    } else {
+                        Text(
+                            text = curEntry.name,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.placeholder,
+                        )
+                        val hidesOff = current?.provider == "deepseek-account" || current?.provider == "deepseek-api"
+                        val offered = if (hidesOff) efforts.filter { it.id != "off" || it.id == defaultEffort } else efforts
+                        val effective = current?.reasoningEffort ?: defaultEffort
+                        if (defaultEffort == null) {
+                            ModelOptionRow(
+                                title = "Default",
+                                subtitle = null,
+                                selected = effective == null,
+                                onClick = { if (current != null) onPick(current.provider, curEntry, null) },
+                            )
+                        }
+                        offered.forEach { e ->
+                            ModelOptionRow(
+                                title = e.name,
+                                subtitle = e.description,
+                                selected = effective == e.id,
+                                onClick = { if (current != null) onPick(current.provider, curEntry, e.id) },
+                            )
+                        }
+                    }
+                } else {
+                    val curEntry = catalog?.entryOf(current)
+                    if (current != null && curEntry?.reasoning != null) {
+                        ModelOptionRow(
+                            title = "推理等级：" + (currentEffortLabel(curEntry, current) ?: "Default"),
+                            subtitle = null,
+                            selected = false,
+                            onClick = { effortPage = true },
+                        )
+                        Spacer(Modifier.size(6.dp))
+                    }
+                    when {
+                        catalog == null -> Text(
+                            text = "正在加载模型…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.placeholder,
+                        )
+                        catalog.groups.isEmpty() -> Text(
+                            text = "暂无可用模型",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.placeholder,
+                        )
+                        else -> catalog.groups.forEach { g ->
+                            Text(
+                                text = g.name,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.placeholder,
+                                modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                            )
+                            g.models.forEach { m ->
+                                val isCur = current?.provider == g.id && current.model == m.id
+                                ModelOptionRow(
+                                    title = m.name + (m.badge?.let { " · " + it } ?: ""),
+                                    subtitle = m.description,
+                                    selected = isCur,
+                                    onClick = {
+                                        if (isCur) onDismiss()
+                                        else onPick(g.id, m, m.reasoning?.defaultEffort)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    catalog?.failures?.forEach { f ->
+                        Text(
+                            text = f,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                }
+            }
+        },
+    )
+}
+
+/** 弹层里的一行（模型 / 推理等级）：标题 + 可选副标题 + 选中勾。 */
+@Composable
+private fun ModelOptionRow(
+    title: String,
+    subtitle: String?,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = LocalChatColors.current
+    androidx.compose.foundation.layout.Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (!subtitle.isNullOrEmpty()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.placeholder,
+                )
+            }
+        }
+        if (selected) {
+            Text(
+                text = "✓",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
     }
 }
